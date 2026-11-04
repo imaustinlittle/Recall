@@ -160,12 +160,12 @@ services:
     labels:
       - "traefik.enable=true"
       # ── HTTPS router ────────────────────────────────────────────────────
-      - "traefik.http.routers.recall.rule=Host(`recall.austlie.com`)"
+      - "traefik.http.routers.recall.rule=Host(`recall.localgrouplabs.com`)"
       - "traefik.http.routers.recall.entrypoints=https"
       - "traefik.http.routers.recall.tls.certresolver=cloudflare"
       - "traefik.http.services.recall.loadbalancer.server.port=3000"
       # ── HTTP → HTTPS redirect ────────────────────────────────────────────
-      - "traefik.http.routers.recall-http.rule=Host(`recall.austlie.com`)"
+      - "traefik.http.routers.recall-http.rule=Host(`recall.localgrouplabs.com`)"
       - "traefik.http.routers.recall-http.entrypoints=http"
       - "traefik.http.routers.recall-http.middlewares=redirect-to-https"
       - "traefik.http.middlewares.redirect-to-https.redirectscheme.scheme=https"

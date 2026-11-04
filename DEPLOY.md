@@ -120,7 +120,7 @@ Test a restore at least once so you know it works *before* you need it.
 
 ## Post-deploy verification
 
-1. App loads at `https://recall.austlie.com` and you can sign in.
+1. App loads at `https://recall.localgrouplabs.com` and you can sign in.
 2. **Settings → Diagnostics → Run tests** — Database, Redis, Worker, Ollama,
    HuggingFace (if used), Storage should all be green.
 3. For schema changes, confirm the `api` logs show migrations applied with no error.

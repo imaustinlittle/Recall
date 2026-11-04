@@ -31,7 +31,7 @@ x-backend-common: &backend-common
     DATABASE_URL: ${DATABASE_URL}
     DATABASE_SYNC_URL: ${DATABASE_SYNC_URL}
     SECRET_KEY: ${SECRET_KEY}
-    CORS_ORIGINS: https://recall.austlie.com
+    CORS_ORIGINS: https://recall.localgrouplabs.com
     ENVIRONMENT: production
     # ── Authentication ────────────────────────────────────────────────────
     # AUTH_MODE=local  → built-in email/password (default)
@@ -210,7 +210,7 @@ services:
       - "traefik.docker.network=traefik_proxy"
 
       # ── HTTPS router ──────────────────────────────────────────────────────
-      - "traefik.http.routers.recall.rule=Host(`recall.austlie.com`)"
+      - "traefik.http.routers.recall.rule=Host(`recall.localgrouplabs.com`)"
       - "traefik.http.routers.recall.entrypoints=https"
       - "traefik.http.routers.recall.tls=true"
       - "traefik.http.routers.recall.tls.certresolver=cloudflare"
