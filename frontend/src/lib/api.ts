@@ -86,7 +86,7 @@ export const auth = {
 
 // ── Meetings ───────────────────────────────────────────────────────────────
 export const meetings = {
-  list: (params?: { page?: number; limit?: number; status?: string; date_from?: string; date_to?: string; folder?: string; tag?: string }) => {
+  list: (params?: { page?: number; limit?: number; status?: string; date_from?: string; date_to?: string; folder?: string; tag?: string; kind?: string }) => {
     const q = new URLSearchParams();
     if (params?.page)      q.set("page", String(params.page));
     if (params?.limit)     q.set("limit", String(params.limit));
@@ -95,12 +95,24 @@ export const meetings = {
     if (params?.date_to)   q.set("date_to", params.date_to);
     if (params?.folder)    q.set("folder", params.folder);
     if (params?.tag)       q.set("tag", params.tag);
+    if (params?.kind)      q.set("kind", params.kind);
     return request(`/meetings?${q}`);
   },
 
   tags: () => request<{ tag: string; count: number }[]>("/meetings/tags"),
 
-  create: (body: { title?: string; description?: string; tags?: string[] }) =>
+  create: (body: {
+    title?: string;
+    description?: string | null;
+    tags?: string[];
+    kind?: "meeting" | "call";
+    recorded_at?: string | null;
+    contact_name?: string | null;
+    contact_phone?: string | null;
+    contact_org?: string | null;
+    call_direction?: "incoming" | "outgoing" | null;
+    duration_seconds?: number | null;
+  }) =>
     request("/meetings", { method: "POST", body: JSON.stringify(body) }),
 
   get: (id: string) => request(`/meetings/${id}`),
@@ -413,4 +425,3 @@ export const voiceProfilesApi = {
 
   delete: (id: string) => request(`/voice-profiles/${id}`, { method: "DELETE" }),
 };
-
