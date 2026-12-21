@@ -11,7 +11,7 @@ import { SearchIcon } from "@/components/ui/icons";
 import { formatDate } from "@/lib/utils";
 
 interface Snippet {
-  type: "title" | "transcript" | "note";
+  type: "title" | "contact" | "transcript" | "note";
   text: string;
   start_time?: number;
   note_type?: string;
@@ -38,6 +38,7 @@ function highlight(text: string, query: string) {
 }
 
 const SNIPPET_LABELS: Record<string, string> = {
+  contact: "Contact",
   title: "Title",
   transcript: "Transcript",
   note: "Note",
