@@ -7,7 +7,7 @@ import { Spinner } from "@/components/ui/Spinner";
 import { PhoneIcon } from "@/components/ui/icons";
 import { formatDate, formatTime } from "@/lib/utils";
 import { CallFields } from "./CallFields";
-import { CallDraft, draftFromMeeting, draftToPayload } from "./callFields";
+import { CallDraft, changedFields, draftFromMeeting, draftToPayload } from "./callFields";
 
 /** Contact header for a call, with inline editing of the call details. */
 export function CallDetailsCard({
@@ -19,11 +19,17 @@ export function CallDetailsCard({
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<CallDraft>(() => draftFromMeeting(meeting));
+  // What the form showed when editing began. Only fields that differ from it
+  // are sent, so an edit made on a page that was opened before processing
+  // finished cannot blank out a value the worker filled in (e.g. duration).
+  const [original, setOriginal] = useState<CallDraft>(() => draftFromMeeting(meeting));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const startEdit = () => {
-    setDraft(draftFromMeeting(meeting));
+    const current = draftFromMeeting(meeting);
+    setDraft(current);
+    setOriginal(current);
     setError(null);
     setEditing(true);
   };
@@ -32,9 +38,13 @@ export function CallDetailsCard({
     setError(null);
     let payload;
     try {
-      payload = draftToPayload(draft);
+      payload = changedFields(draftToPayload(original), draftToPayload(draft));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Check the form");
+      return;
+    }
+    if (Object.keys(payload).length === 0) {
+      setEditing(false);
       return;
     }
     setSaving(true);
