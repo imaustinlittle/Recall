@@ -24,10 +24,13 @@ async def list_meetings(
         description="Folder UUID to filter by, or the literal 'none' for unfiled meetings.",
     ),
     tag: str | None = Query(None, max_length=100),
+    kind: models.MeetingKind | None = Query(None, description="Only meetings or only calls."),
     db: AsyncSession = Depends(get_async_db),
     current_user: models.User = Depends(get_current_user),
 ):
     q = select(models.Meeting).where(models.Meeting.user_id == current_user.id)
+    if kind:
+        q = q.where(models.Meeting.kind == kind)
     if status:
         q = q.where(models.Meeting.status == status)
     if date_from:
@@ -65,7 +68,17 @@ async def create_meeting(
     db: AsyncSession = Depends(get_async_db),
     current_user: models.User = Depends(get_current_user),
 ):
-    meeting = models.Meeting(user_id=current_user.id, **body.model_dump())
+    data = body.model_dump()
+    if body.kind == models.MeetingKind.call:
+        # A call with the default title gets a readable one from its contact.
+        if "title" not in body.model_fields_set or data["title"] in ("Untitled meeting", "New call"):
+            who = data.get("contact_name") or data.get("contact_phone") or "unknown"
+            data["title"] = f"Call with {who}"[:500]
+    else:
+        # Call-only fields never apply to meetings.
+        for f in ("contact_name", "contact_phone", "contact_org", "call_direction", "duration_seconds"):
+            data[f] = None
+    meeting = models.Meeting(user_id=current_user.id, **data)
     db.add(meeting)
     await db.commit()
     await db.refresh(meeting)
