@@ -45,6 +45,27 @@ SPEAKER_COLORS = [
 CALL_MAX_SPEAKERS = 2
 
 
+def _clear_previous_transcript(db, meeting_uuid: uuid.UUID) -> None:
+    """Remove transcript output from an earlier run of this meeting.
+
+    Deletes segments before speakers (segments reference speakers), then the
+    chat chunks built from them, and clears the summary so it is regenerated.
+    Notes, title, tags and call details are left alone.
+    """
+    removed = {}
+    for model in (models.TranscriptSegment, models.Speaker, models.TranscriptChunk):
+        removed[model.__name__] = (
+            db.query(model)
+            .filter(model.meeting_id == meeting_uuid)
+            .delete(synchronize_session=False)
+        )
+    meeting = db.get(models.Meeting, meeting_uuid)
+    if meeting is not None:
+        meeting.summary = None
+    if any(removed.values()):
+        logger.info(f"[process_meeting] cleared previous transcript {removed}")
+
+
 def _set_job(db, job: models.Job, **kwargs):
     """Update job fields and flush (no commit — caller commits)."""
     for k, v in kwargs.items():
@@ -155,6 +176,10 @@ def process_meeting(self, meeting_id: str, media_file_id: str):
                         )
                 except Exception:
                     logger.exception("[process_meeting] voice embedding step failed (non-fatal)")
+
+            # Reprocess / retry: drop any transcript from an earlier run so the
+            # new one replaces it instead of being appended to it.
+            _clear_previous_transcript(db, uuid.UUID(meeting_id))
 
             unique_labels = sorted(
                 {s["speaker_label"] for s in raw_segments if s.get("speaker_label")}
