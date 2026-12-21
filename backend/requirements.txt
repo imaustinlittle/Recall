@@ -43,3 +43,4 @@ fpdf2==2.8.3
 pyannote.audio==3.3.2
 torch==2.6.0
 torchaudio==2.6.0  # must match torch; unpinned it resolves to 2.11 (CUDA 13) and diarization fails
+huggingface-hub==0.36.2  # pyannote.audio 3.3.2 passes use_auth_token, which huggingface-hub 1.0 removed
