@@ -17,7 +17,11 @@ from app.workers.tasks import process_meeting
 router = APIRouter()
 logger = logging.getLogger(__name__)
 
-ALLOWED_EXTENSIONS = {".mp3", ".wav", ".m4a", ".mp4", ".mov", ".webm", ".ogg", ".flac"}
+ALLOWED_EXTENSIONS = {
+    ".mp3", ".wav", ".m4a", ".mp4", ".mov", ".webm", ".ogg", ".flac",
+    # Common phone call-recorder formats
+    ".aac", ".amr", ".3gp", ".opus",
+}
 
 ALLOWED_MIMES = {
     "audio/mpeg",
@@ -34,6 +38,13 @@ ALLOWED_MIMES = {
     "audio/flac",
     "audio/x-flac",
     "application/ogg",
+    # Phone call-recorder formats
+    "audio/x-hx-aac-adts",
+    "audio/aacp",
+    "audio/amr",
+    "audio/3gpp",
+    "video/3gpp",
+    "audio/opus",
 }
 
 
