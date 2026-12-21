@@ -73,10 +73,33 @@ def _safe_filename(title: str) -> str:
 
 # ── Format builders ────────────────────────────────────────────────────────────
 
+def _call_details(meeting: models.Meeting) -> list[tuple[str, str]]:
+    """(label, value) pairs describing a phone call; empty for meetings."""
+    if meeting.kind != models.MeetingKind.call:
+        return []
+    rows: list[tuple[str, str]] = []
+    if meeting.contact_name:
+        rows.append(("With", meeting.contact_name))
+    if meeting.contact_phone:
+        rows.append(("Phone", meeting.contact_phone))
+    if meeting.contact_org:
+        rows.append(("Organization", meeting.contact_org))
+    if meeting.call_direction:
+        rows.append(("Direction", meeting.call_direction.value.capitalize()))
+    if meeting.recorded_at:
+        rows.append(("Call time", meeting.recorded_at.strftime("%B %d, %Y %H:%M")))
+    if meeting.duration_seconds:
+        rows.append(("Duration", _fmt_time_human(meeting.duration_seconds)))
+    if meeting.description:
+        rows.append(("Notes", meeting.description.strip()))
+    return rows
+
+
 def _build_txt(meeting: models.Meeting, segments: list[models.TranscriptSegment]) -> str:
     lines = [
         f"Title: {meeting.title}",
         f"Date: {meeting.created_at.strftime('%B %d, %Y')}",
+        *[f"{k}: {v}" for k, v in _call_details(meeting)],
         "",
         "─" * 60,
         "",
@@ -96,6 +119,7 @@ def _build_md(meeting: models.Meeting, segments: list[models.TranscriptSegment])
         f"# {meeting.title}",
         "",
         f"**Date:** {date_str}",
+        *[f"**{k}:** {v}  " for k, v in _call_details(meeting)],
         "",
         "## Transcript",
         "",
@@ -154,6 +178,10 @@ def _build_pdf(meeting: models.Meeting, segments: list[models.TranscriptSegment]
     pdf.set_font("Helvetica", "", 10)
     pdf.set_text_color(120, 120, 120)
     pdf.cell(0, 6, meeting.created_at.strftime("%B %d, %Y"), ln=True)
+    for k, v in _call_details(meeting):
+        # Core PDF fonts are latin-1 only; replace anything else rather than fail.
+        line = f"{k}: {v}".encode("latin-1", "replace").decode("latin-1")
+        pdf.multi_cell(0, 6, line, align="L")
     pdf.set_text_color(0, 0, 0)
     pdf.ln(4)
 
