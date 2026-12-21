@@ -98,3 +98,21 @@ def test_call_summary_prompt_without_details():
     prompt = _call_summary_prompt(meeting, "[Speaker 1]: hi")
     assert "CALL DETAILS" not in prompt
     assert "phone call" in prompt
+
+
+@pytest.mark.parametrize(
+    "typed, saved",
+    [
+        ("6784138400", "(678) 413-8400"),
+        ("678-413-8400", "(678) 413-8400"),
+        ("678.413.8400", "(678) 413-8400"),
+        ("16784138400", "(678) 413-8400"),
+        ("+16784138400", "+1 (678) 413-8400"),
+        ("+1 (404) 555-0100", "+1 (404) 555-0100"),
+        ("+44 20 7946 0958", "+44 20 7946 0958"),
+        ("678-413-8400 x12", "678-413-8400 x12"),
+        ("555 0100", "555 0100"),
+    ],
+)
+def test_us_phone_numbers_are_formatted(typed, saved):
+    assert MeetingCreate(kind="call", contact_phone=typed).contact_phone == saved
