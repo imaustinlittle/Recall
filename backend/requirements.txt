@@ -41,6 +41,7 @@ fpdf2==2.8.3
 # Requires accepting the model license at:
 # https://huggingface.co/pyannote/speaker-diarization-3.1
 pyannote.audio==3.3.2
-torch==2.6.0
-torchaudio==2.6.0  # must match torch; unpinned it resolves to 2.11 (CUDA 13) and diarization fails
+torch==2.5.1  # 2.6 defaults torch.load(weights_only=True), which rejects pyannote 3.x checkpoints
+torchaudio==2.5.1  # must match torch; unpinned it resolves to 2.11 (CUDA 13) and diarization fails
 huggingface-hub==0.36.2  # pyannote.audio 3.3.2 passes use_auth_token, which huggingface-hub 1.0 removed
+matplotlib==3.10.8  # pyannote.audio imports it at load time but does not declare it
