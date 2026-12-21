@@ -88,3 +88,12 @@ export function draftToPayload(d: CallDraft) {
     description: blank(d.notes),
   };
 }
+
+/** The entries of `next` whose value differs from `prev`. */
+export function changedFields<T extends Record<string, unknown>>(prev: T, next: T): Partial<T> {
+  const out: Partial<T> = {};
+  for (const key of Object.keys(next) as (keyof T)[]) {
+    if (next[key] !== prev[key]) out[key] = next[key];
+  }
+  return out;
+}
