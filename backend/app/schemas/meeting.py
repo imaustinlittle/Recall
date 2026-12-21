@@ -2,14 +2,66 @@ import uuid
 from datetime import datetime
 from typing import Optional
 from pydantic import BaseModel, field_validator
-from app.models.meeting import MeetingStatus
+from app.models.meeting import MeetingStatus, MeetingKind, CallDirection
 
 _MAX_TAGS = 50
 _MAX_TAG_LEN = 100
+_MAX_DURATION_S = 24 * 3600
 
 
-class MeetingCreate(BaseModel):
+def _clean_short(v: Optional[str], field: str, max_len: int) -> Optional[str]:
+    """Strip whitespace; empty becomes None; enforce a max length."""
+    if v is None:
+        return None
+    v = v.strip()
+    if not v:
+        return None
+    if len(v) > max_len:
+        raise ValueError(f"{field} must be {max_len} characters or fewer")
+    return v
+
+
+def _check_duration(v: Optional[int]) -> Optional[int]:
+    if v is not None and not (0 <= v <= _MAX_DURATION_S):
+        raise ValueError("Duration must be between 0 and 86400 seconds")
+    return v
+
+
+class CallFieldsMixin(BaseModel):
+    """Call detail fields shared by create and update payloads."""
+    contact_name: Optional[str] = None
+    contact_phone: Optional[str] = None
+    contact_org: Optional[str] = None
+    call_direction: Optional[CallDirection] = None
+    duration_seconds: Optional[int] = None
+
+    @field_validator("contact_name")
+    @classmethod
+    def validate_contact_name(cls, v: Optional[str]) -> Optional[str]:
+        return _clean_short(v, "Contact name", 200)
+
+    @field_validator("contact_phone")
+    @classmethod
+    def validate_contact_phone(cls, v: Optional[str]) -> Optional[str]:
+        v = _clean_short(v, "Phone number", 50)
+        if v is not None and not all(c.isdigit() or c in "+-() .#*x" for c in v):
+            raise ValueError("Phone number may only contain digits, spaces and + - ( ) . # * x")
+        return v
+
+    @field_validator("contact_org")
+    @classmethod
+    def validate_contact_org(cls, v: Optional[str]) -> Optional[str]:
+        return _clean_short(v, "Organization", 200)
+
+    @field_validator("duration_seconds")
+    @classmethod
+    def validate_duration(cls, v: Optional[int]) -> Optional[int]:
+        return _check_duration(v)
+
+
+class MeetingCreate(CallFieldsMixin):
     title: str = "Untitled meeting"
+    kind: MeetingKind = MeetingKind.meeting
     description: Optional[str] = None
     tags: Optional[list[str]] = None
     recorded_at: Optional[datetime] = None
@@ -44,7 +96,7 @@ class MeetingCreate(BaseModel):
         return v
 
 
-class MeetingUpdate(BaseModel):
+class MeetingUpdate(CallFieldsMixin):
     title: Optional[str] = None
     description: Optional[str] = None
     tags: Optional[list[str]] = None
@@ -95,6 +147,12 @@ class MeetingOut(BaseModel):
     folder_id: Optional[uuid.UUID] = None
     retention_exempt: bool = False
     summary: Optional[str] = None
+    kind: MeetingKind = MeetingKind.meeting
+    contact_name: Optional[str] = None
+    contact_phone: Optional[str] = None
+    contact_org: Optional[str] = None
+    call_direction: Optional[CallDirection] = None
+    duration_seconds: Optional[int] = None
     created_at: datetime
     updated_at: datetime
 

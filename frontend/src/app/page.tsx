@@ -10,10 +10,17 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Spinner } from "@/components/ui/Spinner";
 import { Sparkline } from "@/components/ui/Sparkline";
 import { AppShell } from "@/components/layout/AppShell";
-import { PlusIcon, WaveIcon, TrashIcon, CheckIcon, FolderIcon, TagIcon } from "@/components/ui/icons";
+import { PlusIcon, WaveIcon, TrashIcon, CheckIcon, FolderIcon, TagIcon, PhoneIcon } from "@/components/ui/icons";
+import { NewCallModal } from "@/components/call/NewCallModal";
 import { formatDate } from "@/lib/utils";
 
 const LIMIT = 30;
+
+const KIND_FILTERS: { value: string; label: string }[] = [
+  { value: "", label: "All" },
+  { value: "meeting", label: "Meetings" },
+  { value: "call", label: "Calls" },
+];
 
 const STATUS_FILTERS: { value: string; label: string }[] = [
   { value: "", label: "All statuses" },
@@ -38,10 +45,12 @@ function buildParams(
   status: string,
   page: number,
   folder: string | null,
-  tag: string | null
+  tag: string | null,
+  kind: string | null
 ) {
   const p: Record<string, string | number> = { page, limit: LIMIT };
   if (status) p.status = status;
+  if (kind) p.kind = kind;
   if (folder) p.folder = folder;
   if (tag) p.tag = tag;
   if (dateParam) {
@@ -80,6 +89,7 @@ function DashboardContent() {
   const monthParam = searchParams.get("month");
   const folderParam = searchParams.get("folder");
   const tagParam = searchParams.get("tag");
+  const kindParam = searchParams.get("kind");
   const hasDateFilter = !!(dateParam || monthParam);
 
   const [status, setStatus] = useState("");
@@ -89,6 +99,7 @@ function DashboardContent() {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [newCallOpen, setNewCallOpen] = useState(false);
 
   // Folders & tags
   const [folders, setFolders] = useState<Folder[]>([]);
@@ -121,20 +132,20 @@ function DashboardContent() {
     setSelectMode(false);
     setSelected(new Set());
     meetingsApi
-      .list(buildParams(dateParam, monthParam, status, 1, folderParam, tagParam))
+      .list(buildParams(dateParam, monthParam, status, 1, folderParam, tagParam, kindParam))
       .then((d) => {
         const data = d as MeetingListOut;
         setItems(data.items);
         setTotal(data.total);
       })
       .finally(() => setLoading(false));
-  }, [user, dateParam, monthParam, status, folderParam, tagParam]);
+  }, [user, dateParam, monthParam, status, folderParam, tagParam, kindParam]);
 
   const loadMore = async () => {
     const next = page + 1;
     setLoadingMore(true);
     try {
-      const d = (await meetingsApi.list(buildParams(dateParam, monthParam, status, next, folderParam, tagParam))) as MeetingListOut;
+      const d = (await meetingsApi.list(buildParams(dateParam, monthParam, status, next, folderParam, tagParam, kindParam))) as MeetingListOut;
       setItems((prev) => [...prev, ...d.items]);
       setTotal(d.total);
       setPage(next);
@@ -241,7 +252,19 @@ function DashboardContent() {
     ? `${total} tagged "${tagParam}"`
     : hasDateFilter
     ? `${total} ${filterLabel}`
+    : kindParam === "call"
+    ? `${total} call${total === 1 ? "" : "s"} logged`
     : `${total} recording${total === 1 ? "" : "s"} archived`;
+
+  const setKind = (kind: string) => {
+    const next = new URLSearchParams(searchParams.toString());
+    if (kind) next.set("kind", kind);
+    else next.delete("kind");
+    const qs = next.toString();
+    router.push(qs ? `/?${qs}` : "/");
+  };
+
+  const pageTitle = kindParam === "call" ? "Calls" : kindParam === "meeting" ? "Meetings" : "Meetings & calls";
 
   const dropParam = (key: string) => {
     const next = new URLSearchParams(searchParams.toString());
@@ -258,22 +281,48 @@ function DashboardContent() {
       <div className="mb-5 flex items-end justify-between gap-5">
         <div>
           <p className="font-mono text-[12px] font-semibold uppercase tracking-[.1em] text-accent">Library</p>
-          <h1 className="mt-1.5 font-display text-[34px] font-bold tracking-[-.02em] text-ink">Meetings</h1>
+          <h1 className="mt-1.5 font-display text-[34px] font-bold tracking-[-.02em] text-ink">{pageTitle}</h1>
           <p className="mt-1 text-[14px] text-ink-2">{subtitle}</p>
         </div>
 
-        <button
-          onClick={handleNew}
-          disabled={creating}
-          className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-[12px] bg-accent px-[18px] py-3 text-[14px] font-bold text-on-accent shadow-glow transition-opacity disabled:opacity-60"
-        >
-          {creating ? <Spinner size="sm" className="border-on-accent/40 border-t-on-accent" /> : <PlusIcon />}
-          New meeting
-        </button>
+        <div className="flex shrink-0 items-center gap-2.5">
+          <button
+            onClick={() => setNewCallOpen(true)}
+            className="inline-flex items-center gap-2 whitespace-nowrap rounded-[12px] border border-line bg-surface px-[16px] py-3 text-[14px] font-bold text-ink-2 transition-colors hover:text-ink"
+          >
+            <PhoneIcon size={16} />
+            New call
+          </button>
+          <button
+            onClick={handleNew}
+            disabled={creating}
+            className="inline-flex items-center gap-2 whitespace-nowrap rounded-[12px] bg-accent px-[18px] py-3 text-[14px] font-bold text-on-accent shadow-glow transition-opacity disabled:opacity-60"
+          >
+            {creating ? <Spinner size="sm" className="border-on-accent/40 border-t-on-accent" /> : <PlusIcon />}
+            New meeting
+          </button>
+        </div>
       </div>
+
+      {newCallOpen && <NewCallModal onClose={() => setNewCallOpen(false)} />}
 
       {/* Toolbar */}
       <div className="mb-4 flex flex-wrap items-center gap-2.5">
+        <div className="inline-flex rounded-[10px] border border-line bg-surface p-0.5">
+          {KIND_FILTERS.map((k) => (
+            <button
+              key={k.value}
+              onClick={() => setKind(k.value)}
+              className={[
+                "rounded-[8px] px-3 py-1.5 text-[13px] font-semibold transition-colors",
+                (kindParam ?? "") === k.value ? "bg-accent-weak text-accent" : "text-ink-2 hover:text-ink",
+              ].join(" ")}
+            >
+              {k.label}
+            </button>
+          ))}
+        </div>
+
         {filterLabel && (
           <button
             onClick={() => dropParam(dateParam ? "date" : "month")}
@@ -400,7 +449,7 @@ function DashboardContent() {
           <Spinner size="lg" />
         </div>
       ) : items.length === 0 ? (
-        <EmptyState hasFilter={hasDateFilter || !!status} onNew={handleNew} onClearFilter={() => { setStatus(""); router.push("/"); }} />
+        <EmptyState hasFilter={hasDateFilter || !!status || !!kindParam} onNew={handleNew} onClearFilter={() => { setStatus(""); router.push("/"); }} />
       ) : (
         <>
           <div className="flex flex-col gap-[11px]">
@@ -435,14 +484,26 @@ function DashboardContent() {
 }
 
 function RowInner({ meeting }: { meeting: Meeting }) {
+  const isCall = meeting.kind === "call";
+  const when = isCall && meeting.recorded_at ? meeting.recorded_at : meeting.created_at;
+  const callMeta = isCall
+    ? [
+        meeting.call_direction === "incoming" ? "↙ in" : meeting.call_direction === "outgoing" ? "↗ out" : null,
+        meeting.contact_phone,
+        meeting.contact_org,
+      ].filter(Boolean).join(" · ")
+    : "";
   return (
     <>
       <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[12px] bg-accent-weak text-accent">
-        <WaveIcon size={20} />
+        {isCall ? <PhoneIcon size={19} /> : <WaveIcon size={20} />}
       </span>
       <div className="min-w-0 flex-1">
         <p className="truncate text-[15.5px] font-semibold">{meeting.title}</p>
-        <p className="mt-[3px] font-mono text-[12px] text-ink-3">{formatDate(meeting.created_at)}</p>
+        <p className="mt-[3px] truncate font-mono text-[12px] text-ink-3">
+          {formatDate(when)}
+          {callMeta && <span> · {callMeta}</span>}
+        </p>
       </div>
       <div className="hidden sm:block">
         <Sparkline seed={meeting.id} active={meeting.status === "transcribed"} />

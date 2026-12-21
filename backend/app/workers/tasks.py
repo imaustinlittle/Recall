@@ -41,6 +41,10 @@ SPEAKER_COLORS = [
 ]
 
 
+# Diarization upper bound for phone calls (you + the other party).
+CALL_MAX_SPEAKERS = 2
+
+
 def _set_job(db, job: models.Job, **kwargs):
     """Update job fields and flush (no commit — caller commits)."""
     for k, v in kwargs.items():
@@ -93,6 +97,11 @@ def process_meeting(self, meeting_id: str, media_file_id: str):
             wav_path = extract_wav(input_path)
             duration = get_duration(wav_path)
             media.duration_seconds = int(duration)
+            meeting_row = db.get(models.Meeting, uuid.UUID(meeting_id))
+            is_call = meeting_row is not None and meeting_row.kind == models.MeetingKind.call
+            # Calls: fill in the duration from the recording if none was entered.
+            if is_call and not meeting_row.duration_seconds and duration > 0:
+                meeting_row.duration_seconds = int(duration)
             db.commit()
 
             logger.info(f"[process_meeting] audio extracted, duration={duration:.1f}s")
@@ -113,7 +122,11 @@ def process_meeting(self, meeting_id: str, media_file_id: str):
                 _publish_job(job)
 
                 from app.services.diarization import assign_speakers
-                raw_segments = assign_speakers(wav_path, raw_segments)
+                raw_segments = assign_speakers(
+                    wav_path,
+                    raw_segments,
+                    max_speakers=CALL_MAX_SPEAKERS if is_call else None,
+                )
             else:
                 for seg in raw_segments:
                     seg["speaker_label"] = "SPEAKER_00"
@@ -428,6 +441,43 @@ def self_check() -> dict:
     return result
 
 
+def _call_summary_prompt(meeting: models.Meeting, transcript_text: str) -> str:
+    """
+    Build the summarization prompt for a phone call. Section headings keep the
+    words "Decisions" and "Action Items" so the Summary -> Notes import
+    (routers/meetings.py import_notes_from_summary) still picks them up.
+    """
+    details = []
+    if meeting.contact_name:
+        details.append(f"Other party: {meeting.contact_name}")
+    if meeting.contact_org:
+        details.append(f"Organization: {meeting.contact_org}")
+    if meeting.call_direction:
+        details.append(
+            "Direction: incoming (they called me)"
+            if meeting.call_direction == models.CallDirection.incoming
+            else "Direction: outgoing (I called them)"
+        )
+    if meeting.recorded_at:
+        details.append(f"Date: {meeting.recorded_at:%Y-%m-%d %H:%M}")
+    if meeting.description:
+        details.append(f"My notes from the call: {meeting.description.strip()[:2000]}")
+    header = ("CALL DETAILS:\n" + "\n".join(details) + "\n\n") if details else ""
+
+    return (
+        "You are summarizing a recorded phone call between me and one other party.\n\n"
+        f"{header}"
+        f"TRANSCRIPT:\n{transcript_text}\n\n"
+        "Write a concise call summary with three sections:\n"
+        "1. **Overview** (2-3 sentences: who the call was with and why)\n"
+        "2. **Key Decisions** (what was agreed, quoted figures, dates or reference numbers, "
+        "as a bullet list, or \"None identified\" if none)\n"
+        "3. **Action Items** (follow-ups for either side, with who owns each, "
+        "as a bullet list, or \"None identified\" if none)\n\n"
+        "Be concise and factual. Do not invent information not present in the transcript or notes."
+    )
+
+
 @celery_app.task(bind=True, name="summarize_meeting", max_retries=1, default_retry_delay=30)
 def summarize_meeting(self, meeting_id: str):
     """
@@ -468,15 +518,18 @@ def summarize_meeting(self, meeting_id: str):
                 lines.append(f"[{name}]: {seg.content.strip()}")
             transcript_text = "\n".join(lines)
 
-            prompt = (
-                "You are summarizing a recorded meeting transcript.\n\n"
-                f"TRANSCRIPT:\n{transcript_text}\n\n"
-                "Write a concise meeting summary with three sections:\n"
-                "1. **Overview** (2-3 sentences describing what the meeting was about)\n"
-                "2. **Key Decisions** (bullet list, or \"None identified\" if none)\n"
-                "3. **Action Items** (bullet list with owner if mentioned, or \"None identified\" if none)\n\n"
-                "Be concise and factual. Do not invent information not present in the transcript."
-            )
+            if meeting.kind == models.MeetingKind.call:
+                prompt = _call_summary_prompt(meeting, transcript_text)
+            else:
+                prompt = (
+                    "You are summarizing a recorded meeting transcript.\n\n"
+                    f"TRANSCRIPT:\n{transcript_text}\n\n"
+                    "Write a concise meeting summary with three sections:\n"
+                    "1. **Overview** (2-3 sentences describing what the meeting was about)\n"
+                    "2. **Key Decisions** (bullet list, or \"None identified\" if none)\n"
+                    "3. **Action Items** (bullet list with owner if mentioned, or \"None identified\" if none)\n\n"
+                    "Be concise and factual. Do not invent information not present in the transcript."
+                )
 
             import httpx as _httpx
             response = _httpx.post(

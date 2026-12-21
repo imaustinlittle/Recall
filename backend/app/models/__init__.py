@@ -1,6 +1,6 @@
 from app.database import Base
 from .user import User
-from .meeting import Meeting, MeetingStatus
+from .meeting import Meeting, MeetingStatus, MeetingKind, CallDirection
 from .media import MediaFile
 from .speaker import Speaker
 from .transcript import TranscriptSegment
@@ -15,7 +15,7 @@ from .voice import VoiceProfile, VOICE_EMBED_DIM
 __all__ = [
     "Base",
     "User",
-    "Meeting", "MeetingStatus",
+    "Meeting", "MeetingStatus", "MeetingKind", "CallDirection",
     "MediaFile",
     "Speaker",
     "TranscriptSegment",

@@ -11,6 +11,7 @@ Self-hosted meeting transcription platform. Record live audio or upload existing
 - **Voice profiles** — optionally recognize the same person across meetings: save a named speaker as a profile and future diarized recordings auto-label them
 - **Transcript editor** — inline editing, split/merge segments, speaker renaming
 - **AI summary** — auto-generated via local Ollama LLM after transcription; re-runnable after renaming speakers
+- **Phone calls** — log calls with who, number, organization, direction, time, duration and notes; attach the call recording and it gets the same transcript, speaker labels, call-focused AI summary, chat and search as a meeting. Accepts common call-recorder formats (m4a, aac, amr, 3gp, opus)
 - **Transcript chat (RAG)** — ask questions about a meeting and get answers grounded in the transcript, with clickable timestamp citations; runs fully locally (Ollama embeddings + pgvector retrieval)
 - **Summary → Notes** — one-click import of action items and decisions from the summary into structured notes
 - **Timestamped notes** — general, action item, decision, and question note types linked to audio timestamps; keyboard shortcut (D) while listening

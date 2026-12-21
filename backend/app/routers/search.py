@@ -1,7 +1,7 @@
 import uuid
 from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import select, or_
 
 from app.database import get_async_db
 from app.deps import get_current_user
@@ -21,7 +21,7 @@ async def search(
     current_user: models.User = Depends(get_current_user),
 ):
     """
-    Full-text search across meeting titles, transcript segments, and notes.
+    Full-text search across meeting titles, call contacts, transcript segments, and notes.
     Returns results grouped by meeting.
     """
     pattern = f"%{q}%"
@@ -31,7 +31,12 @@ async def search(
     title_q = await db.execute(
         select(models.Meeting)
         .where(models.Meeting.user_id == user_id)
-        .where(models.Meeting.title.ilike(pattern))
+        .where(or_(
+            models.Meeting.title.ilike(pattern),
+            models.Meeting.contact_name.ilike(pattern),
+            models.Meeting.contact_phone.ilike(pattern),
+            models.Meeting.contact_org.ilike(pattern),
+        ))
         .order_by(models.Meeting.created_at.desc())
         .limit(limit)
     )
@@ -68,14 +73,22 @@ async def search(
                 "id": str(meeting.id),
                 "title": meeting.title,
                 "status": meeting.status.value,
+                "kind": meeting.kind.value,
                 "created_at": meeting.created_at.isoformat(),
                 "snippets": [],
             }
         return meetings_by_id[meeting.id]
 
+    ql = q.lower()
     for meeting in title_meetings:
         entry = _get_or_create(meeting)
-        entry["snippets"].append({"type": "title", "text": meeting.title})
+        if ql in meeting.title.lower():
+            entry["snippets"].append({"type": "title", "text": meeting.title})
+        contact = " · ".join(
+            v for v in (meeting.contact_name, meeting.contact_phone, meeting.contact_org) if v
+        )
+        if contact and ql in contact.lower():
+            entry["snippets"].append({"type": "contact", "text": contact})
 
     for seg, meeting in seg_rows:
         entry = _get_or_create(meeting)

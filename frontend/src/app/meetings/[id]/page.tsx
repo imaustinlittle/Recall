@@ -24,6 +24,7 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Spinner } from "@/components/ui/Spinner";
 import { NotesPanel } from "@/components/notes/NotesPanel";
 import { MeetingMetaBar } from "@/components/meeting/MeetingMetaBar";
+import { CallDetailsCard } from "@/components/call/CallDetailsCard";
 import { ChatPanel } from "@/components/chat/ChatPanel";
 import { SummaryPanel, SummaryPending } from "@/components/summary/SummaryPanel";
 import { AppShell } from "@/components/layout/AppShell";
@@ -236,6 +237,7 @@ export default function MeetingPage() {
 
   const isProcessing = ["queued", "processing", "uploading"].includes(meeting.status);
   const hasTranscript = segments.length > 0;
+  const isCall = meeting.kind === "call";
 
   return (
     <AppShell>
@@ -245,7 +247,7 @@ export default function MeetingPage() {
           <button
             onClick={() => router.push("/")}
             className="flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[11px] border border-line bg-surface text-ink-2 transition-colors hover:text-ink"
-            title="Back to meetings"
+            title="Back to library"
           >
             <BackIcon />
           </button>
@@ -294,6 +296,12 @@ export default function MeetingPage() {
             onChange={(patch) => setMeeting((m) => (m ? { ...m, ...patch } : m))}
           />
         </div>
+
+        {isCall && (
+          <div className="mb-[22px]">
+            <CallDetailsCard meeting={meeting} onChange={setMeeting} />
+          </div>
+        )}
 
         {/* Body */}
         {isProcessing ? (
@@ -360,6 +368,19 @@ export default function MeetingPage() {
               onUpdate={handleUpdateNote}
               onDelete={handleDeleteNote}
             />
+          </div>
+        ) : isCall ? (
+          <div className="flex flex-col gap-4">
+            <p className="text-[13.5px] text-ink-2">
+              Upload the call recording to get a transcript, summary and chat for this call.
+            </p>
+            <DropZone meetingId={id} onUploaded={handleUploaded} />
+            <div className="flex items-center gap-3.5 font-mono text-[11px] uppercase tracking-[.06em] text-ink-3">
+              <span className="h-px flex-1 bg-line" />
+              or record it here
+              <span className="h-px flex-1 bg-line" />
+            </div>
+            <RecordingPanel meetingId={id} onUploaded={handleUploaded} />
           </div>
         ) : (
           <div className="flex flex-col gap-4">
