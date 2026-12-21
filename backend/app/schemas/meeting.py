@@ -27,6 +27,23 @@ def _check_duration(v: Optional[int]) -> Optional[int]:
     return v
 
 
+def format_us_phone(raw: str) -> str:
+    """
+    Format a North American number as "(678) 413-8400" ("+1 (678) 413-8400"
+    when it was typed with a leading +). Anything else (other countries,
+    extensions, short codes) is kept as typed.
+    """
+    if any(c in raw for c in "#*x"):
+        return raw
+    digits = "".join(c for c in raw if c.isdigit())
+    if len(digits) == 11 and digits[0] == "1":
+        digits = digits[1:]
+    elif len(digits) != 10 or raw.lstrip().startswith("+"):
+        return raw
+    national = f"({digits[:3]}) {digits[3:6]}-{digits[6:]}"
+    return f"+1 {national}" if raw.lstrip().startswith("+") else national
+
+
 class CallFieldsMixin(BaseModel):
     """Call detail fields shared by create and update payloads."""
     contact_name: Optional[str] = None
@@ -46,7 +63,7 @@ class CallFieldsMixin(BaseModel):
         v = _clean_short(v, "Phone number", 50)
         if v is not None and not all(c.isdigit() or c in "+-() .#*x" for c in v):
             raise ValueError("Phone number may only contain digits, spaces and + - ( ) . # * x")
-        return v
+        return format_us_phone(v) if v is not None else None
 
     @field_validator("contact_org")
     @classmethod
