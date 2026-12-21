@@ -49,6 +49,7 @@ export default function MeetingPage() {
   const [segments, setSegments] = useState<TranscriptSegment[]>([]);
   const [speakers, setSpeakers] = useState<Speaker[]>([]);
   const [notesList, setNotesList] = useState<Note[]>([]);
+  const [reprocessing, setReprocessing] = useState(false);
   const [loading, setLoading] = useState(true);
   const [activeJobId, setActiveJobId] = useState<string | null>(searchParams.get("job"));
   const [currentTime, setCurrentTime] = useState(0);
@@ -194,6 +195,24 @@ export default function MeetingPage() {
     setMeeting((m) => (m ? { ...m, status: "queued" } : m));
   };
 
+  const handleReprocess = async () => {
+    const ok = window.confirm(
+      "Reprocess this recording?\n\n" +
+        "The transcript, speakers, summary and chat are rebuilt from the audio. " +
+        "Speaker renames and transcript edits will be lost. Notes and details are kept."
+    );
+    if (!ok) return;
+    setReprocessing(true);
+    try {
+      const newJob = await meetingsApi.reprocess(id);
+      handleUploaded(newJob);
+    } catch (e: any) {
+      window.alert(e?.message || "Could not start reprocessing");
+    } finally {
+      setReprocessing(false);
+    }
+  };
+
   const handleSegmentUpdate = async (segmentId: string, content: string) => {
     const updated = (await transcriptApi.update(id, segmentId, { content })) as TranscriptSegment;
     setSegments((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
@@ -262,6 +281,16 @@ export default function MeetingPage() {
             <p className="mt-[3px] font-mono text-[12px] text-ink-3">{formatDate(meeting.created_at)}</p>
           </div>
           <StatusBadge status={meeting.status} />
+          {hasTranscript && !isProcessing && (
+            <button
+              onClick={handleReprocess}
+              disabled={reprocessing}
+              title="Run the recording through transcription again with the current settings"
+              className="rounded-[11px] border border-line bg-surface px-3 py-2 text-[13px] font-semibold text-ink-2 transition-colors hover:text-ink disabled:opacity-50"
+            >
+              {reprocessing ? "Starting…" : "Reprocess"}
+            </button>
+          )}
           {hasTranscript && (
             <div className="relative" ref={exportMenuRef}>
               <button
