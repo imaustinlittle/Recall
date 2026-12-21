@@ -36,14 +36,22 @@ def _get_pipeline():
     return pipeline
 
 
-def assign_speakers(wav_path: str, segments: list[dict]) -> list[dict]:
+def assign_speakers(
+    wav_path: str, segments: list[dict], max_speakers: int | None = None
+) -> list[dict]:
     """
     Run diarization on wav_path and assign a speaker label to each segment.
     Uses maximum-overlap matching: the speaker whose turn overlaps most with
     a segment's time window is assigned to that segment.
+
+    max_speakers is an optional upper bound passed to pyannote (e.g. 2 for a
+    phone call), which stops it from over-splitting one voice into several.
     """
     pipeline = _get_pipeline()
-    diarization = pipeline(wav_path)
+    if max_speakers:
+        diarization = pipeline(wav_path, max_speakers=max_speakers)
+    else:
+        diarization = pipeline(wav_path)
 
     # Build a flat list of (start, end, speaker_label) turns
     turns = [
