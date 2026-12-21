@@ -11,7 +11,7 @@ interface Props {
   onUploaded: (job: Job) => void;
 }
 
-const ACCEPTED = ".mp3,.wav,.m4a,.mp4,.mov,.webm,.ogg,.flac";
+const ACCEPTED = ".mp3,.wav,.m4a,.mp4,.mov,.webm,.ogg,.flac,.aac,.amr,.3gp,.opus";
 
 export function DropZone({ meetingId, onUploaded }: Props) {
   const [dragging, setDragging] = useState(false);
@@ -84,7 +84,7 @@ export function DropZone({ meetingId, onUploaded }: Props) {
           <p className="text-[15px] font-semibold text-ink">Drop your recording here</p>
           <p className="text-[13px] text-ink-2">or click to browse</p>
           <p className="mt-0.5 font-mono text-[11px] text-ink-3">
-            mp3 · wav · m4a · mp4 · mov · webm · flac — up to 2&nbsp;GB
+            mp3 · wav · m4a · mp4 · webm · flac · aac · amr · 3gp · opus — up to 2&nbsp;GB
           </p>
         </>
       )}
