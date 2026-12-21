@@ -22,6 +22,9 @@ export type MeetingStatus =
   | "transcribed"
   | "failed";
 
+export type MeetingKind = "meeting" | "call";
+export type CallDirection = "incoming" | "outgoing";
+
 export interface Meeting {
   id: string;
   user_id: string;
@@ -33,6 +36,13 @@ export interface Meeting {
   retention_exempt: boolean;
   recorded_at: string | null;
   summary: string | null;
+  kind: MeetingKind;
+  // Call details (only set when kind === "call"). description holds call notes.
+  contact_name: string | null;
+  contact_phone: string | null;
+  contact_org: string | null;
+  call_direction: CallDirection | null;
+  duration_seconds: number | null;
   created_at: string;
   updated_at: string;
 }
