@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 
 from celery import Celery
 from celery.schedules import crontab
-from celery.signals import worker_ready
+from celery.signals import worker_process_init, worker_ready
 
 from app.config import settings
 
@@ -58,16 +58,17 @@ celery_app.conf.update(
 )
 
 
-@worker_ready.connect
-def apply_db_settings(**kwargs):
+def _load_db_settings() -> None:
     """
-    Load DB-stored settings overrides on worker startup, same as FastAPI does.
-    This ensures USE_DIARIZATION, WHISPER_COMPUTE_TYPE, etc. set via the
-    admin UI are respected by the worker without needing a full redeploy.
+    Apply DB-stored settings overrides (set from the admin UI) on top of the
+    env defaults, same as FastAPI does on startup. This is how USE_DIARIZATION,
+    WHISPER_COMPUTE_TYPE, the HuggingFace token etc. reach the worker without a
+    full redeploy.
     """
     from app.database import get_sync_session
     from app import models
 
+    changed: set[str] = set()
     try:
         with get_sync_session() as db:
             rows = db.query(models.AppSetting).all()
@@ -84,17 +85,43 @@ def apply_db_settings(**kwargs):
                 else:
                     coerced = row.value
                 setattr(settings, row.key, coerced)
-                logger.info(f"[worker config] DB override: {row.key} = {coerced}")
-
-        # Clear the cached Whisper model if compute settings changed
-        if row.key in ("whisper_model", "whisper_device", "whisper_compute_type"):
-            try:
-                from app.services.transcription import _get_model
-                _get_model.cache_clear()
-            except Exception:
-                pass
+                changed.add(row.key)
+                shown = "***" if "token" in row.key or "secret" in row.key else coerced
+                logger.info(f"[worker config] DB override: {row.key} = {shown}")
     except Exception:
-        logger.warning("[worker config] Could not load DB settings — using env defaults")
+        logger.warning("[worker config] Could not load DB settings — using env defaults", exc_info=True)
+        return
+
+    # Clear the cached Whisper model if compute settings changed
+    if changed & {"whisper_model", "whisper_device", "whisper_compute_type"}:
+        try:
+            from app.services.transcription import _get_model
+            _get_model.cache_clear()
+        except Exception:
+            pass
+
+
+@worker_process_init.connect
+def apply_db_settings_in_child(**kwargs):
+    """
+    Tasks run in prefork pool processes, which are forked before worker_ready
+    fires, so overrides applied in the main process never reached them. Load
+    the overrides in every pool process as it starts (and whenever one is
+    replaced). Drop the DB pool inherited from the parent first: connections
+    must not be shared across a fork.
+    """
+    try:
+        from app.database import sync_engine
+        sync_engine.dispose(close=False)
+    except Exception:
+        pass
+    _load_db_settings()
+
+
+@worker_ready.connect
+def apply_db_settings(**kwargs):
+    """Main process: log which overrides are in effect at startup."""
+    _load_db_settings()
 
 
 @worker_ready.connect
