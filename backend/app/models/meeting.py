@@ -2,7 +2,7 @@ import uuid
 import enum
 from datetime import datetime
 from typing import Optional
-from sqlalchemy import String, Text, Boolean, DateTime, ForeignKey, Enum, func
+from sqlalchemy import String, Text, Boolean, DateTime, ForeignKey, Enum, Integer, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from app.database import Base
@@ -15,6 +15,16 @@ class MeetingStatus(str, enum.Enum):
     processing = "processing"
     transcribed = "transcribed"
     failed = "failed"
+
+
+class MeetingKind(str, enum.Enum):
+    meeting = "meeting"
+    call = "call"
+
+
+class CallDirection(str, enum.Enum):
+    incoming = "incoming"
+    outgoing = "outgoing"
 
 
 class Meeting(Base):
@@ -43,7 +53,23 @@ class Meeting(Base):
     status: Mapped[MeetingStatus] = mapped_column(
         Enum(MeetingStatus), default=MeetingStatus.pending, nullable=False, index=True
     )
+    # For calls, description holds the user's call notes.
     description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    kind: Mapped[MeetingKind] = mapped_column(
+        Enum(MeetingKind, name="meetingkind"),
+        default=MeetingKind.meeting,
+        server_default=MeetingKind.meeting.value,
+        nullable=False,
+        index=True,
+    )
+    # ── Call details (only set when kind == call) ──────────────────────────
+    contact_name: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    contact_phone: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    contact_org: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    call_direction: Mapped[Optional[CallDirection]] = mapped_column(
+        Enum(CallDirection, name="calldirection"), nullable=True
+    )
+    duration_seconds: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     tags: Mapped[Optional[list]] = mapped_column(JSONB, nullable=True, default=list)
     recorded_at: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True), nullable=True
