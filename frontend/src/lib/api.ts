@@ -5,6 +5,8 @@
  * No token storage in JavaScript — immune to XSS token theft.
  */
 
+import type { Job } from "./types";
+
 const BASE = process.env.NEXT_PUBLIC_API_URL
   ? `${process.env.NEXT_PUBLIC_API_URL}/api`
   : "/api";
@@ -124,6 +126,9 @@ export const meetings = {
 
   summarize: (id: string) =>
     request(`/meetings/${id}/summarize`, { method: "POST" }),
+
+  reprocess: (id: string) =>
+    request<Job>(`/meetings/${id}/reprocess`, { method: "POST" }),
 
   importNotesFromSummary: (id: string) =>
     request(`/meetings/${id}/notes/from-summary`, { method: "POST" }),

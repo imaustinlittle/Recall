@@ -171,6 +171,81 @@ async def upload_media(
     return job
 
 
+@router.post("/meetings/{meeting_id}/reprocess", response_model=JobOut)
+async def reprocess_meeting(
+    meeting_id: uuid.UUID,
+    db: AsyncSession = Depends(get_async_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    """Run the stored recording through the pipeline again (e.g. after
+    turning diarization on). Replaces the transcript, speakers, summary and
+    chat index; notes and meeting details are kept."""
+    result = await db.execute(
+        select(models.Meeting).where(
+            models.Meeting.id == meeting_id,
+            models.Meeting.user_id == current_user.id,
+        )
+    )
+    meeting = result.scalar_one_or_none()
+    if not meeting:
+        raise HTTPException(status_code=404, detail="Meeting not found")
+
+    jobs = (
+        await db.execute(
+            select(models.Job)
+            .where(models.Job.meeting_id == meeting_id)
+            .order_by(models.Job.created_at.desc())
+        )
+    ).scalars().all()
+    if any(j.status in (models.JobStatus.queued, models.JobStatus.processing) for j in jobs):
+        raise HTTPException(
+            status_code=409,
+            detail="A transcription job is already active for this meeting",
+        )
+
+    media = (
+        await db.execute(
+            select(models.MediaFile)
+            .where(models.MediaFile.meeting_id == meeting_id)
+            .order_by(models.MediaFile.uploaded_at.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if not media:
+        raise HTTPException(status_code=422, detail="This meeting has no recording to reprocess")
+    if not Path(media.file_path).is_file():
+        raise HTTPException(
+            status_code=422,
+            detail="The recording file is no longer on disk; upload it again instead",
+        )
+
+    # Reuse the existing job row: process_meeting looks the job up by meeting_id.
+    job = jobs[0] if jobs else None
+    if job is None:
+        job = models.Job(meeting_id=meeting_id, job_type=models.JobType.transcription)
+        db.add(job)
+    job.status = models.JobStatus.queued
+    job.progress = 0.0
+    job.message = "Queued for reprocessing"
+    job.error_info = None
+    job.started_at = None
+    job.completed_at = None
+    meeting.status = models.MeetingStatus.queued
+    await db.commit()
+    await db.refresh(job)
+
+    task = process_meeting.apply_async(
+        args=[str(meeting_id), str(media.id)],
+        queue="transcription",
+    )
+    job.celery_task_id = task.id
+    await db.commit()
+    await db.refresh(job)
+
+    logger.info(f"Queued reprocess task {task.id} for meeting {meeting_id}")
+    return job
+
+
 @router.get("/meetings/{meeting_id}/media")
 async def list_media(
     meeting_id: uuid.UUID,
