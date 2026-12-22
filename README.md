@@ -34,7 +34,7 @@ Self-hosted meeting transcription platform. Record live audio or upload existing
 | Database | PostgreSQL 16 + pgvector |
 | Queue | Redis + Celery |
 | Transcription | faster-whisper (local) |
-| Diarization | pyannote.audio 3 (optional) |
+| Diarization | pyannote.audio 4, community-1 model (optional) |
 | Summarization | Ollama (local LLM, default: llama3.1:8b) |
 | Chat / embeddings | Ollama (default: nomic-embed-text) + pgvector |
 | Storage | Local filesystem / MinIO (S3-compatible) |
@@ -110,7 +110,7 @@ Start with `base` and upgrade once you're happy with the setup. Model can also b
 
 Diarization identifies who spoke when. **Disabled by default** — requires extra setup.
 
-1. Accept the model license at https://huggingface.co/pyannote/speaker-diarization-3.1
+1. Accept the model license at https://huggingface.co/pyannote/speaker-diarization-community-1
 2. Create a HuggingFace access token at https://huggingface.co/settings/tokens
 3. Set in `.env`:
    ```bash
@@ -133,8 +133,8 @@ your saved profiles and auto-label matches.
 
 Requirements (in addition to diarization):
 
-1. Accept the embedding model license at https://huggingface.co/pyannote/embedding
-   (uses the same `HUGGINGFACE_TOKEN`).
+1. Nothing extra to accept: the voice embedding model ships inside the
+   community-1 diarization repo and uses the same `HUGGINGFACE_TOKEN`.
 2. Tune `VOICE_MATCH_THRESHOLD` (cosine similarity, `0`–`1`; default `0.75`) in
    `.env` or **Settings**. Higher is stricter — raise it if you see false matches,
    lower it if known speakers aren't being recognized.
