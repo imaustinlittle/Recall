@@ -7,8 +7,8 @@ from sqlalchemy.dialects.postgresql import UUID
 from pgvector.sqlalchemy import Vector
 from app.database import Base
 
-# Must match models.voice.VOICE_EMBED_DIM (pyannote/embedding → 512)
-_SPEAKER_EMBED_DIM = 512
+# Must match models.voice.VOICE_EMBED_DIM (community-1 embedding → 256)
+_SPEAKER_EMBED_DIM = 256
 
 
 class Speaker(Base):

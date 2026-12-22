@@ -5,9 +5,10 @@ Only used when diarization is enabled. Produces one mean embedding per local
 speaker from their longest turns, which is then matched against the user's
 saved VoiceProfiles.
 
-Prerequisites (in addition to the diarization model):
-  - Accept the model license at https://huggingface.co/pyannote/embedding
-  - HUGGINGFACE_TOKEN set in the environment
+Uses the speaker embedding model inside the community-1 diarization repo
+(subfolder "embedding", a WeSpeaker ResNet34 giving 256-dim vectors), so no
+second gated model is needed. Its size must match VOICE_EMBED_DIM in
+models/voice.py.
 """
 import logging
 import functools
@@ -23,14 +24,23 @@ _MIN_SEGMENT_SECONDS = 1.0
 
 @functools.lru_cache(maxsize=1)
 def _get_inference():
-    from pyannote.audio import Inference
+    from pyannote.audio import Inference, Model
 
-    logger.info(f"Loading voice embedding model '{settings.voice_embed_model}'")
-    inference = Inference(
-        settings.voice_embed_model,
-        window="whole",
-        use_auth_token=settings.huggingface_token or None,
+    logger.info(
+        f"Loading voice embedding model '{settings.voice_embed_model}' "
+        f"(subfolder '{settings.voice_embed_subfolder}')"
     )
+    model = Model.from_pretrained(
+        settings.voice_embed_model,
+        subfolder=settings.voice_embed_subfolder or None,
+        token=settings.huggingface_token or None,
+    )
+    if model is None:
+        raise RuntimeError(
+            f"Could not load {settings.voice_embed_model}; check that the "
+            "Hugging Face token has access to it."
+        )
+    inference = Inference(model, window="whole")
     try:
         import torch
         if torch.cuda.is_available():

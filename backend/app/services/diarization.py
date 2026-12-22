@@ -1,17 +1,21 @@
 """
-Speaker diarization via pyannote.audio 3.x.
+Speaker diarization via pyannote.audio 4.x and the community-1 pipeline.
 
 Prerequisites (only needed when USE_DIARIZATION=true):
-  1. Uncomment pyannote.audio and torch in requirements.txt and rebuild.
-  2. Accept the model license at:
-       https://huggingface.co/pyannote/speaker-diarization-3.1
-  3. Set HUGGINGFACE_TOKEN in your .env file.
+  1. Accept the model license at:
+       https://huggingface.co/pyannote/speaker-diarization-community-1
+  2. Set HUGGINGFACE_TOKEN in your .env file (or in the admin settings).
 """
 import logging
 import functools
 from app.config import settings
 
 logger = logging.getLogger(__name__)
+
+# One gated Hugging Face repo holds the segmentation model, the speaker
+# embedding model and the PLDA used for clustering. voice.py loads its
+# embedding model from the same repo.
+DIARIZATION_MODEL = "pyannote/speaker-diarization-community-1"
 
 
 @functools.lru_cache(maxsize=1)
@@ -25,11 +29,19 @@ def _get_pipeline():
             "Uncomment it in requirements.txt and rebuild the Docker image."
         ) from exc
 
-    logger.info("Loading pyannote speaker-diarization-3.1 pipeline")
+    logger.info(f"Loading pyannote pipeline '{DIARIZATION_MODEL}'")
     pipeline = Pipeline.from_pretrained(
-        "pyannote/speaker-diarization-3.1",
-        use_auth_token=settings.huggingface_token,
+        DIARIZATION_MODEL,
+        token=settings.huggingface_token or None,
     )
+    if pipeline is None:
+        # pyannote returns None (and logs why) when the repo is gated and the
+        # token has no access, instead of raising.
+        raise RuntimeError(
+            f"Could not load {DIARIZATION_MODEL}. Accept its terms at "
+            f"https://hf.co/{DIARIZATION_MODEL} with the account behind the "
+            "Hugging Face token."
+        )
     if torch.cuda.is_available():
         pipeline = pipeline.to(torch.device("cuda"))
         logger.info("Diarization pipeline moved to CUDA")
@@ -52,9 +64,14 @@ def assign_speakers(
     """
     pipeline = _get_pipeline()
     if max_speakers:
-        diarization = pipeline(wav_path, max_speakers=max_speakers)
+        output = pipeline(wav_path, max_speakers=max_speakers)
     else:
-        diarization = pipeline(wav_path)
+        output = pipeline(wav_path)
+
+    # community-1 returns both the regular diarization (overlapping turns
+    # allowed) and an "exclusive" one with at most one speaker at a time.
+    # The exclusive one lines up with word timestamps without ambiguity.
+    diarization = getattr(output, "exclusive_speaker_diarization", output)
 
     # Build a flat list of (start, end, speaker_label) turns
     turns = [

@@ -7,8 +7,9 @@ from pgvector.sqlalchemy import Vector
 from app.database import Base
 
 # Speaker-embedding dimensionality. Must match the pyannote embedding model.
-#   pyannote/embedding → 512
-VOICE_EMBED_DIM = 512
+#   pyannote/speaker-diarization-community-1, subfolder embedding → 256
+#   (was pyannote/embedding → 512 before migration 009)
+VOICE_EMBED_DIM = 256
 
 
 class VoiceProfile(Base):
