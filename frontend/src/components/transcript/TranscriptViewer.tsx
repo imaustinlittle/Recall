@@ -16,6 +16,14 @@ interface Props {
   onSpeakerRename: (speakerId: string, name: string) => Promise<void>;
   onSaveVoiceProfile?: (speakerId: string, name: string) => Promise<void>;
   onAddNote?: (timestamp: number, body: string, type: NoteType) => Promise<void>;
+  /** Move every line of sourceId to targetId and delete sourceId. */
+  onSpeakerMerge?: (sourceId: string, targetId: string) => Promise<void>;
+  /** Give these segments a different speaker. */
+  onReassignSegments?: (segmentIds: string[], speakerId: string) => Promise<void>;
+  /** Stop treating this speaker as a saved voice (the profile itself stays). */
+  onUnlinkVoiceProfile?: (speakerId: string) => Promise<void>;
+  /** Delete the saved voice profile everywhere. */
+  onDeleteVoiceProfile?: (profileId: string) => Promise<void>;
 }
 
 export interface TranscriptViewerHandle {
@@ -34,6 +42,95 @@ interface SpeechBlock {
 }
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
+
+const speakerName = (sp: Speaker) => sp.display_name || sp.label;
+
+// ── Small dropdown menu ────────────────────────────────────────────────────────
+
+function PopMenu({
+  open,
+  onClose,
+  children,
+  align = "left",
+}: {
+  open: boolean;
+  onClose: () => void;
+  children: React.ReactNode;
+  align?: "left" | "right";
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    // Clicks inside the wrapper (which holds the toggle button) are left to the
+    // toggle, so clicking it again closes the menu instead of reopening it.
+    const onDown = (e: MouseEvent) => {
+      const scope = ref.current?.parentElement ?? ref.current;
+      if (scope && !scope.contains(e.target as Node)) onClose();
+    };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open, onClose]);
+
+  if (!open) return null;
+  return (
+    <div
+      ref={ref}
+      className={`absolute top-full z-30 mt-1.5 min-w-[200px] rounded-[12px] border border-line bg-surface p-1.5 text-left shadow-card ${align === "right" ? "right-0" : "left-0"}`}
+    >
+      {children}
+    </div>
+  );
+}
+
+function MenuLabel({ children }: { children: React.ReactNode }) {
+  return (
+    <p className="px-2.5 pb-1 pt-1.5 font-mono text-[10px] font-semibold uppercase tracking-[.08em] text-ink-3">
+      {children}
+    </p>
+  );
+}
+
+function MenuItem({
+  onClick,
+  children,
+  danger,
+  disabled,
+}: {
+  onClick: () => void;
+  children: React.ReactNode;
+  danger?: boolean;
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      disabled={disabled}
+      className={`flex w-full items-center gap-2 whitespace-nowrap rounded-[8px] px-2.5 py-1.5 text-left text-[13px] font-medium transition-colors disabled:opacity-50 ${
+        danger ? "text-status-red hover:bg-surface-2" : "text-ink hover:bg-accent-weak hover:text-accent"
+      }`}
+    >
+      {children}
+    </button>
+  );
+}
+
+function SpeakerDot({ color }: { color: string }) {
+  return <span className="h-[9px] w-[9px] shrink-0 rounded-full" style={{ backgroundColor: color }} />;
+}
+
+function Chevron() {
+  return (
+    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M6 9l6 6 6-6" />
+    </svg>
+  );
+}
 
 function buildBlocks(segments: TranscriptSegment[]): SpeechBlock[] {
   const blocks: SpeechBlock[] = [];
@@ -221,6 +318,8 @@ function SpeechBlockCard({
   onDraftChange,
   onAddNote,
   dimmed,
+  speakers,
+  onReassign,
 }: {
   block: SpeechBlock;
   isActive: boolean;
@@ -239,8 +338,24 @@ function SpeechBlockCard({
   onDraftChange: (v: string) => void;
   onAddNote?: (timestamp: number, body: string, type: NoteType) => Promise<void>;
   dimmed?: boolean;
+  speakers?: Speaker[];
+  onReassign?: (segmentIds: string[], speakerId: string) => Promise<void>;
 }) {
   const [noteOpen, setNoteOpen] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [reassigning, setReassigning] = useState(false);
+  const otherSpeakers = (speakers ?? []).filter((sp) => sp.id !== block.speakerId);
+
+  const reassignTo = async (speakerId: string) => {
+    if (!onReassign) return;
+    setPickerOpen(false);
+    setReassigning(true);
+    try {
+      await onReassign(block.segments.map((s) => s.id), speakerId);
+    } finally {
+      setReassigning(false);
+    }
+  };
 
   useEffect(() => {
     if (forceNoteOpen && !noteOpen) {
@@ -274,6 +389,32 @@ function SpeechBlockCard({
             {formatTime(block.start_time)}
           </span>
         </button>
+
+        {onReassign && otherSpeakers.length > 0 && (
+          <span className="relative">
+            <button
+              onClick={() => setPickerOpen((o) => !o)}
+              disabled={reassigning}
+              title="Change who said this"
+              className="flex h-5 w-5 items-center justify-center rounded-[6px] text-ink-3 opacity-0 transition-opacity hover:bg-surface-2 hover:text-ink focus-visible:opacity-100 group-hover:opacity-100 disabled:opacity-100"
+            >
+              {reassigning ? (
+                <span className="h-2.5 w-2.5 animate-spin rounded-full border border-ink-3 border-t-transparent" />
+              ) : (
+                <Chevron />
+              )}
+            </button>
+            <PopMenu open={pickerOpen} onClose={() => setPickerOpen(false)}>
+              <MenuLabel>Said by</MenuLabel>
+              {otherSpeakers.map((sp) => (
+                <MenuItem key={sp.id} onClick={() => reassignTo(sp.id)}>
+                  <SpeakerDot color={sp.color_hex} />
+                  {speakerName(sp)}
+                </MenuItem>
+              ))}
+            </PopMenu>
+          </span>
+        )}
 
         {hasEdit && (
           <span className="font-mono text-[10px] uppercase tracking-[.05em] text-ink-3">· edited</span>
@@ -359,6 +500,8 @@ function OverlapRow({
   onSaveEdit,
   onDraftChange,
   onAddNote,
+  speakers,
+  onReassign,
 }: {
   left: SpeechBlock;
   right: SpeechBlock;
@@ -378,6 +521,8 @@ function OverlapRow({
   onSaveEdit: (segmentId: string) => void;
   onDraftChange: (v: string) => void;
   onAddNote?: (timestamp: number, body: string, type: NoteType) => Promise<void>;
+  speakers?: Speaker[];
+  onReassign?: (segmentIds: string[], speakerId: string) => Promise<void>;
 }) {
   const sharedBlockProps = {
     activeSegmentId,
@@ -391,6 +536,8 @@ function OverlapRow({
     onSaveEdit,
     onDraftChange,
     onAddNote,
+    speakers,
+    onReassign,
   };
   return (
     <div className="relative">
@@ -437,6 +584,10 @@ export const TranscriptViewer = forwardRef<TranscriptViewerHandle, Props>(functi
   onSpeakerRename,
   onSaveVoiceProfile,
   onAddNote,
+  onSpeakerMerge,
+  onReassignSegments,
+  onUnlinkVoiceProfile,
+  onDeleteVoiceProfile,
 }, ref) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
@@ -451,6 +602,11 @@ export const TranscriptViewer = forwardRef<TranscriptViewerHandle, Props>(functi
   const containerRef = useRef<HTMLDivElement>(null);
 
   const blocks = buildBlocks(segments);
+
+  // A speaker left with no lines (after its lines were moved) is hidden from the legend.
+  const usedSpeakerIds = new Set(segments.map((s) => s.speaker_id).filter(Boolean));
+  const visibleSpeakers =
+    segments.length > 0 ? speakers.filter((sp) => usedSpeakerIds.has(sp.id)) : speakers;
   const activeBlock = blocks.find((b) => b.segments.some((s) => s.id === activeSegment?.id));
 
   const startEdit = (seg: TranscriptSegment) => {
@@ -538,6 +694,8 @@ export const TranscriptViewer = forwardRef<TranscriptViewerHandle, Props>(functi
     onSaveEdit: saveEdit,
     onDraftChange: setDraft,
     onAddNote,
+    speakers: visibleSpeakers,
+    onReassign: onReassignSegments,
   };
 
   return (
@@ -545,10 +703,14 @@ export const TranscriptViewer = forwardRef<TranscriptViewerHandle, Props>(functi
       {/* Speaker legend + search */}
       <div className="flex flex-wrap items-center gap-3">
         <div className="flex flex-1 flex-wrap items-center gap-[7px]">
-          {speakers.map((sp) => (
+          {visibleSpeakers.map((sp) => (
             <SpeakerChip
               key={sp.id}
               speaker={sp}
+              otherSpeakers={visibleSpeakers.filter((o) => o.id !== sp.id)}
+              onMerge={onSpeakerMerge ? (targetId) => onSpeakerMerge(sp.id, targetId) : undefined}
+              onUnlinkVoiceProfile={onUnlinkVoiceProfile ? () => onUnlinkVoiceProfile(sp.id) : undefined}
+              onDeleteVoiceProfile={onDeleteVoiceProfile}
               forceEdit={editSpeakerId === sp.id}
               onForceEditDone={() => setEditSpeakerId(null)}
               onRename={(name) => onSpeakerRename(sp.id, name)}
@@ -625,20 +787,30 @@ export const TranscriptViewer = forwardRef<TranscriptViewerHandle, Props>(functi
 
 function SpeakerChip({
   speaker,
+  otherSpeakers,
   forceEdit,
   onForceEditDone,
   onRename,
   onSaveVoiceProfile,
+  onMerge,
+  onUnlinkVoiceProfile,
+  onDeleteVoiceProfile,
 }: {
   speaker: Speaker;
+  otherSpeakers: Speaker[];
   forceEdit?: boolean;
   onForceEditDone?: () => void;
   onRename: (name: string) => Promise<void>;
   onSaveVoiceProfile?: (name: string) => Promise<void>;
+  onMerge?: (targetId: string) => Promise<void>;
+  onUnlinkVoiceProfile?: () => Promise<void>;
+  onDeleteVoiceProfile?: (profileId: string) => Promise<void>;
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(speaker.display_name || speaker.label);
   const [savingProfile, setSavingProfile] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (forceEdit && !editing) {
@@ -654,10 +826,14 @@ function SpeakerChip({
     }
   };
 
-  const matched = !!speaker.voice_profile_id;
+  const name = speakerName(speaker);
+  const profileId = speaker.voice_profile_id;
+  const matched = !!profileId;
   const named = (speaker.display_name || "").trim();
   // Only offer enrollment once the speaker has a real name (not "Speaker N").
   const canEnroll = !!onSaveVoiceProfile && !!named && !/^speaker \d+$/i.test(named);
+  const canMerge = !!onMerge && otherSpeakers.length > 0;
+  const hasMenu = canMerge || (matched && (!!onUnlinkVoiceProfile || !!onDeleteVoiceProfile));
 
   const handleSaveProfile = async (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -668,6 +844,36 @@ function SpeakerChip({
     } finally {
       setSavingProfile(false);
     }
+  };
+
+  const run = async (fn: () => Promise<void>) => {
+    setMenuOpen(false);
+    setBusy(true);
+    try {
+      await fn();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const mergeInto = (target: Speaker) => {
+    if (!onMerge) return;
+    const ok = window.confirm(
+      `Merge "${name}" into "${speakerName(target)}"?\n\nAll of ${name}'s lines move to ${speakerName(target)}, and ${name} is removed from this transcript.`
+    );
+    if (ok) run(() => onMerge(target.id));
+  };
+
+  const unlink = () => {
+    if (onUnlinkVoiceProfile) run(onUnlinkVoiceProfile);
+  };
+
+  const deleteProfile = () => {
+    if (!onDeleteVoiceProfile || !profileId) return;
+    const ok = window.confirm(
+      `Delete the saved voice profile for "${name}"?\n\nRecall stops recognizing this voice in other meetings. Speaker names already set stay as they are.`
+    );
+    if (ok) run(() => onDeleteVoiceProfile(profileId));
   };
 
   if (editing) {
@@ -684,25 +890,26 @@ function SpeakerChip({
   }
 
   return (
-    <span className="group inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-line bg-surface py-[5px] pl-[9px] pr-2 text-[12.5px] font-semibold text-ink transition-colors hover:border-line-strong">
+    <span className="group relative inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-line bg-surface py-[5px] pl-[9px] pr-2 text-[12.5px] font-semibold text-ink transition-colors hover:border-line-strong">
       <button
         onClick={() => setEditing(true)}
         className="inline-flex items-center gap-[7px]"
         title="Click to rename speaker (Q)"
       >
-        <span className="h-[9px] w-[9px] shrink-0 rounded-full" style={{ backgroundColor: speaker.color_hex }} />
-        {speaker.display_name || speaker.label}
+        <SpeakerDot color={speaker.color_hex} />
+        {name}
       </button>
 
       {matched ? (
-        <span
-          title="Matched to a saved voice profile"
+        <button
+          onClick={() => setMenuOpen((o) => !o)}
+          title="Saved voice profile. Click for options"
           className="ml-0.5 inline-flex h-[15px] w-[15px] items-center justify-center rounded-full bg-accent text-on-accent"
         >
           <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round">
             <path d="M20 6L9 17l-5-5" />
           </svg>
-        </span>
+        </button>
       ) : canEnroll ? (
         <button
           onClick={handleSaveProfile}
@@ -721,6 +928,46 @@ function SpeakerChip({
           )}
         </button>
       ) : null}
+
+      {hasMenu && (
+        <button
+          onClick={() => setMenuOpen((o) => !o)}
+          disabled={busy}
+          title="Speaker options"
+          className="inline-flex h-[15px] w-[15px] items-center justify-center rounded-full text-ink-3 transition-colors hover:text-ink"
+        >
+          {busy ? (
+            <span className="h-2.5 w-2.5 animate-spin rounded-full border border-ink-3 border-t-transparent" />
+          ) : (
+            <Chevron />
+          )}
+        </button>
+      )}
+
+      <PopMenu open={menuOpen} onClose={() => setMenuOpen(false)}>
+        {canMerge && (
+          <>
+            <MenuLabel>Merge into</MenuLabel>
+            {otherSpeakers.map((sp) => (
+              <MenuItem key={sp.id} onClick={() => mergeInto(sp)}>
+                <SpeakerDot color={sp.color_hex} />
+                {speakerName(sp)}
+              </MenuItem>
+            ))}
+          </>
+        )}
+        {matched && (onUnlinkVoiceProfile || onDeleteVoiceProfile) && (
+          <>
+            <MenuLabel>Voice profile</MenuLabel>
+            {onUnlinkVoiceProfile && (
+              <MenuItem onClick={unlink}>Not this voice (unlink here)</MenuItem>
+            )}
+            {onDeleteVoiceProfile && (
+              <MenuItem danger onClick={deleteProfile}>Delete saved voice profile</MenuItem>
+            )}
+          </>
+        )}
+      </PopMenu>
     </span>
   );
 }
