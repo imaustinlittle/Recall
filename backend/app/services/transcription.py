@@ -35,6 +35,8 @@ def transcribe(wav_path: str) -> list[dict]:
             text: str,
             confidence: float,   # avg log-prob, higher = more confident
             speaker_label: None, # filled in by diarization step
+            words: [{start, end, word}],  # per-word timings, used to split
+                                          # a segment where the speaker changes
         }
     """
     model = _get_model()
@@ -44,6 +46,7 @@ def transcribe(wav_path: str) -> list[dict]:
         beam_size=5,
         vad_filter=True,
         vad_parameters={"min_silence_duration_ms": 500},
+        word_timestamps=True,
     )
 
     logger.info(
@@ -62,6 +65,10 @@ def transcribe(wav_path: str) -> list[dict]:
             "text": text,
             "confidence": round(seg.avg_logprob, 4),
             "speaker_label": None,
+            "words": [
+                {"start": round(w.start, 3), "end": round(w.end, 3), "word": w.word}
+                for w in (seg.words or [])
+            ],
         })
 
     logger.info(f"Transcribed {len(results)} segments from {wav_path}")
