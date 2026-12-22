@@ -17,7 +17,11 @@ WORKDIR /app
 
 # Install Python deps before copying source so this layer is cached
 COPY requirements.txt .
-RUN pip3 install --upgrade pip && pip3 install --no-cache-dir -r requirements.txt
+# torch/torchaudio resolve from the PyTorch cu126 index, whose builds still
+# include Pascal (sm_61) kernels for the P40; PyPI's torch 2.8 wheels do not.
+RUN pip3 install --upgrade pip && pip3 install --no-cache-dir \
+    --extra-index-url https://download.pytorch.org/whl/cu126 \
+    -r requirements.txt
 
 # Pre-download the Whisper model at build time so the first transcription
 # starts immediately. Override via: docker build --build-arg WHISPER_MODEL=small
@@ -26,6 +30,8 @@ RUN python3 -c "from faster_whisper import WhisperModel; WhisperModel('${WHISPER
 
 COPY . .
 
+# pyannote.audio 4 sends usage metrics to otel.pyannote.ai unless this is off.
 ENV PYTHONPATH=/app \
     PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    PYANNOTE_METRICS_ENABLED=false
