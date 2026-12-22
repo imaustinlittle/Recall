@@ -41,8 +41,19 @@ SPEAKER_COLORS = [
 ]
 
 
-# Diarization upper bound for phone calls (you + the other party).
-CALL_MAX_SPEAKERS = 2
+# Diarization upper bound for phone calls. It is a ceiling, not a target:
+# pyannote still estimates the real count. A call can have more than two
+# voices (an IVR menu, a transfer, a conference line), and a ceiling below
+# the real count forces distinct voices to be merged.
+CALL_MAX_SPEAKERS = 8
+
+
+def _labels_in_order(segments: list[dict]) -> list[str]:
+    """Speaker labels in order of first appearance, so Speaker 1 is whoever
+    talks first (pyannote's own label order is arbitrary)."""
+    return list(dict.fromkeys(
+        s["speaker_label"] for s in segments if s.get("speaker_label")
+    ))
 
 
 def _clear_previous_transcript(db, meeting_uuid: uuid.UUID) -> None:
@@ -181,9 +192,7 @@ def process_meeting(self, meeting_id: str, media_file_id: str):
             # new one replaces it instead of being appended to it.
             _clear_previous_transcript(db, uuid.UUID(meeting_id))
 
-            unique_labels = sorted(
-                {s["speaker_label"] for s in raw_segments if s.get("speaker_label")}
-            )
+            unique_labels = _labels_in_order(raw_segments)
             speaker_map: dict[str, models.Speaker] = {}
 
             for i, label in enumerate(unique_labels):
@@ -490,7 +499,9 @@ def _call_summary_prompt(meeting: models.Meeting, transcript_text: str) -> str:
     header = ("CALL DETAILS:\n" + "\n".join(details) + "\n\n") if details else ""
 
     return (
-        "You are summarizing a recorded phone call between me and one other party.\n\n"
+        "You are summarizing a recorded phone call between me and the other party. "
+        "It may also include automated menus, hold messages or transfers; ignore those "
+        "unless they carry information that matters.\n\n"
         f"{header}"
         f"TRANSCRIPT:\n{transcript_text}\n\n"
         "Write a concise call summary with three sections:\n"
