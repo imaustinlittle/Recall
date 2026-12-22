@@ -7,7 +7,7 @@ import { Spinner } from "@/components/ui/Spinner";
 import { PhoneIcon } from "@/components/ui/icons";
 import { formatDate, formatTime } from "@/lib/utils";
 import { CallFields } from "./CallFields";
-import { CallDraft, changedFields, draftFromMeeting, draftToPayload } from "./callFields";
+import { CallDraft, changedFields, draftFromMeeting, draftToPayload, formatUsPhone } from "./callFields";
 
 /** Contact header for a call, with inline editing of the call details. */
 export function CallDetailsCard({
@@ -91,7 +91,7 @@ export function CallDetailsCard({
       label: "Phone",
       value: (
         <a href={`tel:${meeting.contact_phone.replace(/[^\d+#*]/g, "")}`} className="text-accent hover:underline">
-          {meeting.contact_phone}
+          {formatUsPhone(meeting.contact_phone)}
         </a>
       ),
     });
@@ -112,7 +112,7 @@ export function CallDetailsCard({
         <div className="min-w-0 flex-1">
           <p className="font-mono text-[11px] font-semibold uppercase tracking-[.1em] text-accent">Phone call</p>
           <p className="mt-0.5 truncate text-[17px] font-semibold text-ink">
-            {meeting.contact_name || meeting.contact_phone || "Unknown caller"}
+            {meeting.contact_name || (meeting.contact_phone && formatUsPhone(meeting.contact_phone)) || "Unknown caller"}
           </p>
         </div>
         <button

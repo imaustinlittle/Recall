@@ -97,3 +97,19 @@ export function changedFields<T extends Record<string, unknown>>(prev: T, next: 
   }
   return out;
 }
+
+/**
+ * Display form of a North American number, "(678) 413-8400" ("+1 (678) 413-8400"
+ * when typed with a leading +). Mirrors format_us_phone in the backend, so
+ * numbers saved before the backend formatter existed still display formatted.
+ * Anything else (other countries, extensions, short codes) is shown as stored.
+ */
+export function formatUsPhone(raw: string): string {
+  if (/[#*x]/.test(raw)) return raw;
+  const plus = raw.trimStart().startsWith("+");
+  let digits = raw.replace(/\D/g, "");
+  if (digits.length === 11 && digits[0] === "1") digits = digits.slice(1);
+  else if (digits.length !== 10 || plus) return raw;
+  const national = `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6)}`;
+  return plus ? `+1 ${national}` : national;
+}
