@@ -215,8 +215,11 @@ def process_meeting(self, meeting_id: str, media_file_id: str):
                 speaker_map[label] = speaker
 
             # ── 7. Persist transcript segments ────────────────────────────
+            # flush, not commit: the old transcript was deleted above, and it
+            # must stay until the new segments are saved. Committing here meant
+            # a failed insert left the meeting with no transcript at all.
             _set_job(db, job, progress=0.88, message="Saving transcript")
-            db.commit()
+            db.flush()
             _publish_job(job)
 
             for idx, seg in enumerate(raw_segments):
