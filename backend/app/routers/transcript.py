@@ -2,13 +2,13 @@ import uuid
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import selectinload
 
 from app.database import get_async_db
 from app.deps import get_current_user
 from app import models
-from app.schemas.transcript import SegmentOut, SegmentUpdate, SegmentSplit, SegmentMerge
+from app.schemas.transcript import SegmentOut, SegmentUpdate, SegmentSplit, SegmentMerge, SegmentReassign
 
 router = APIRouter()
 
@@ -53,6 +53,15 @@ async def update_segment(
         raise HTTPException(status_code=404, detail="Segment not found")
 
     updates = body.model_dump(exclude_unset=True)
+    if updates.get("speaker_id") is not None:
+        owned = (await db.execute(
+            select(models.Speaker.id).where(
+                models.Speaker.id == updates["speaker_id"],
+                models.Speaker.meeting_id == meeting_id,
+            )
+        )).scalar_one_or_none()
+        if not owned:
+            raise HTTPException(status_code=404, detail="Speaker not found")
     for field, value in updates.items():
         setattr(segment, field, value)
 
@@ -61,6 +70,53 @@ async def update_segment(
     await db.commit()
     await db.refresh(segment)
     return segment
+
+
+@router.post("/meetings/{meeting_id}/transcript/reassign", response_model=list[SegmentOut])
+async def reassign_segments(
+    meeting_id: uuid.UUID,
+    body: SegmentReassign,
+    db: AsyncSession = Depends(get_async_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    """Give segments a different speaker. The text is untouched, so they are not marked edited."""
+    await _assert_meeting_owner(db, meeting_id, current_user.id)
+
+    speaker = (await db.execute(
+        select(models.Speaker).where(
+            models.Speaker.id == body.speaker_id,
+            models.Speaker.meeting_id == meeting_id,
+        )
+    )).scalar_one_or_none()
+    if not speaker:
+        raise HTTPException(status_code=404, detail="Speaker not found")
+
+    found = (await db.execute(
+        select(models.TranscriptSegment.id).where(
+            models.TranscriptSegment.id.in_(body.segment_ids),
+            models.TranscriptSegment.meeting_id == meeting_id,
+        )
+    )).scalars().all()
+    if len(found) != len(body.segment_ids):
+        raise HTTPException(status_code=404, detail="One or more segments not found")
+
+    await db.execute(
+        update(models.TranscriptSegment)
+        .where(
+            models.TranscriptSegment.id.in_(body.segment_ids),
+            models.TranscriptSegment.meeting_id == meeting_id,
+        )
+        .values(speaker_id=body.speaker_id)
+    )
+    await db.commit()
+
+    result = await db.execute(
+        select(models.TranscriptSegment)
+        .where(models.TranscriptSegment.id.in_(body.segment_ids))
+        .options(selectinload(models.TranscriptSegment.speaker))
+        .order_by(models.TranscriptSegment.segment_index)
+    )
+    return result.scalars().all()
 
 
 @router.post("/meetings/{meeting_id}/transcript/split", response_model=list[SegmentOut])
