@@ -12,6 +12,7 @@ import { Sparkline } from "@/components/ui/Sparkline";
 import { AppShell } from "@/components/layout/AppShell";
 import { PlusIcon, WaveIcon, TrashIcon, CheckIcon, FolderIcon, TagIcon, PhoneIcon } from "@/components/ui/icons";
 import { NewCallModal } from "@/components/call/NewCallModal";
+import { formatUsPhone } from "@/components/call/callFields";
 import { formatDate } from "@/lib/utils";
 
 const LIMIT = 30;
@@ -489,7 +490,7 @@ function RowInner({ meeting }: { meeting: Meeting }) {
   const callMeta = isCall
     ? [
         meeting.call_direction === "incoming" ? "↙ in" : meeting.call_direction === "outgoing" ? "↗ out" : null,
-        meeting.contact_phone,
+        meeting.contact_phone && formatUsPhone(meeting.contact_phone),
         meeting.contact_org,
       ].filter(Boolean).join(" · ")
     : "";
