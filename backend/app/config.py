@@ -36,7 +36,9 @@ class Settings(BaseSettings):
     # voice_match_threshold is a cosine SIMILARITY in [0, 1]; a diarized speaker
     # is auto-labeled with a saved profile only when similarity >= threshold.
     # Conservative by default so it never confidently mislabels.
-    voice_embed_model: str = "pyannote/embedding"
+    # Must produce models.voice.VOICE_EMBED_DIM-sized vectors (256 for this one).
+    voice_embed_model: str = "pyannote/speaker-diarization-community-1"
+    voice_embed_subfolder: str = "embedding"
     voice_match_threshold: float = 0.75
 
     # Auth
