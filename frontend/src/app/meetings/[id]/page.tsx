@@ -239,6 +239,45 @@ export default function MeetingPage() {
     }
   };
 
+  const handleSpeakerMerge = async (sourceId: string, targetId: string) => {
+    try {
+      await speakersApi.merge(id, { source_id: sourceId, target_id: targetId });
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Could not merge speakers");
+    }
+    await loadTranscript();
+  };
+
+  const handleReassignSegments = async (segmentIds: string[], speakerId: string) => {
+    try {
+      await transcriptApi.reassign(id, { segment_ids: segmentIds, speaker_id: speakerId });
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Could not change the speaker");
+    }
+    await loadTranscript();
+  };
+
+  const handleUnlinkVoiceProfile = async (speakerId: string) => {
+    try {
+      const updated = (await speakersApi.update(id, speakerId, { voice_profile_id: null })) as Speaker;
+      setSpeakers((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Could not unlink the voice profile");
+    }
+  };
+
+  const handleDeleteVoiceProfile = async (profileId: string) => {
+    try {
+      await voiceProfilesApi.delete(profileId);
+      // The database unlinks every speaker that pointed at it; mirror that here.
+      setSpeakers((prev) =>
+        prev.map((s) => (s.voice_profile_id === profileId ? { ...s, voice_profile_id: null } : s))
+      );
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Could not delete the voice profile");
+    }
+  };
+
   const seek = (t: number) => {
     if (audioRef.current) {
       audioRef.current.currentTime = t;
@@ -357,6 +396,10 @@ export default function MeetingPage() {
               onSegmentUpdate={handleSegmentUpdate}
               onSpeakerRename={handleSpeakerRename}
               onSaveVoiceProfile={handleSaveVoiceProfile}
+              onSpeakerMerge={handleSpeakerMerge}
+              onReassignSegments={handleReassignSegments}
+              onUnlinkVoiceProfile={handleUnlinkVoiceProfile}
+              onDeleteVoiceProfile={handleDeleteVoiceProfile}
               onAddNote={handleAddNoteFromTranscript}
             />
 

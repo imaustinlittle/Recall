@@ -24,6 +24,16 @@ class SpeakerOut(BaseModel):
 class SpeakerUpdate(BaseModel):
     display_name: Optional[str] = None
     color_hex: Optional[str] = None
+    # Only null is accepted: it unlinks the speaker from its voice profile.
+    # Linking goes through POST /voice-profiles, which checks ownership.
+    voice_profile_id: Optional[uuid.UUID] = None
+
+    @field_validator("voice_profile_id")
+    @classmethod
+    def only_unlink(cls, v: Optional[uuid.UUID]) -> Optional[uuid.UUID]:
+        if v is not None:
+            raise ValueError("voice_profile_id can only be cleared (null) here")
+        return v
 
     @field_validator("display_name")
     @classmethod
@@ -88,6 +98,23 @@ class SegmentUpdate(BaseModel):
     def validate_time(cls, v: Optional[float]) -> Optional[float]:
         if v is not None and v < 0:
             raise ValueError("Time values must be non-negative")
+        return v
+
+
+class SegmentReassign(BaseModel):
+    """Move one or more segments to another speaker of the same meeting."""
+    segment_ids: list[uuid.UUID]
+    speaker_id: uuid.UUID
+
+    @field_validator("segment_ids")
+    @classmethod
+    def validate_segment_ids(cls, v: list[uuid.UUID]) -> list[uuid.UUID]:
+        if not v:
+            raise ValueError("Need at least 1 segment")
+        if len(v) > 1000:
+            raise ValueError("Cannot reassign more than 1000 segments at once")
+        if len(v) != len(set(v)):
+            raise ValueError("segment_ids must be unique")
         return v
 
 

@@ -194,6 +194,12 @@ export const transcript = {
       body: JSON.stringify(body),
     }),
 
+  reassign: (meetingId: string, body: { segment_ids: string[]; speaker_id: string }) =>
+    request(`/meetings/${meetingId}/transcript/reassign`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
   split: (meetingId: string, body: { segment_id: string; split_at_time: number }) =>
     request(`/meetings/${meetingId}/transcript/split`, {
       method: "POST",
