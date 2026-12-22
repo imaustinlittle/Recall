@@ -59,14 +59,20 @@ def transcribe(wav_path: str) -> list[dict]:
         text = seg.text.strip()
         if not text:
             continue
+        # float(): with word_timestamps, faster-whisper returns numpy float64
+        # times, which psycopg2 cannot bind ("schema np does not exist").
         results.append({
-            "start_time": round(seg.start, 3),
-            "end_time": round(seg.end, 3),
+            "start_time": round(float(seg.start), 3),
+            "end_time": round(float(seg.end), 3),
             "text": text,
-            "confidence": round(seg.avg_logprob, 4),
+            "confidence": round(float(seg.avg_logprob), 4),
             "speaker_label": None,
             "words": [
-                {"start": round(w.start, 3), "end": round(w.end, 3), "word": w.word}
+                {
+                    "start": round(float(w.start), 3),
+                    "end": round(float(w.end), 3),
+                    "word": w.word,
+                }
                 for w in (seg.words or [])
             ],
         })
