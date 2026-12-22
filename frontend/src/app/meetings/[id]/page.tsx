@@ -281,7 +281,8 @@ export default function MeetingPage() {
             <p className="mt-[3px] font-mono text-[12px] text-ink-3">{formatDate(meeting.created_at)}</p>
           </div>
           <StatusBadge status={meeting.status} />
-          {hasTranscript && !isProcessing && (
+          {/* Also offered with no transcript (a failed run) as long as the recording is stored. */}
+          {(hasTranscript || audioSrc) && !isProcessing && (
             <button
               onClick={handleReprocess}
               disabled={reprocessing}
