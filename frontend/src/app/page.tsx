@@ -484,9 +484,20 @@ function DashboardContent() {
   );
 }
 
+/** 473 -> "7:53", 3725 -> "1:02:05". */
+function formatDuration(seconds?: number | null): string | null {
+  if (!seconds || seconds <= 0) return null;
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const s = Math.floor(seconds % 60);
+  const ss = String(s).padStart(2, "0");
+  return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
+}
+
 function RowInner({ meeting }: { meeting: Meeting }) {
   const isCall = meeting.kind === "call";
   const when = isCall && meeting.recorded_at ? meeting.recorded_at : meeting.created_at;
+  const length = formatDuration(meeting.duration_seconds);
   const callMeta = isCall
     ? [
         meeting.call_direction === "incoming" ? "↙ in" : meeting.call_direction === "outgoing" ? "↗ out" : null,
@@ -503,6 +514,7 @@ function RowInner({ meeting }: { meeting: Meeting }) {
         <p className="truncate text-[15.5px] font-semibold">{meeting.title}</p>
         <p className="mt-[3px] truncate font-mono text-[12px] text-ink-3">
           {formatDate(when)}
+          {length && <span> · {length}</span>}
           {callMeta && <span> · {callMeta}</span>}
         </p>
       </div>
