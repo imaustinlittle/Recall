@@ -131,8 +131,9 @@ def process_meeting(self, meeting_id: str, media_file_id: str):
             media.duration_seconds = int(duration)
             meeting_row = db.get(models.Meeting, uuid.UUID(meeting_id))
             is_call = meeting_row is not None and meeting_row.kind == models.MeetingKind.call
-            # Calls: fill in the duration from the recording if none was entered.
-            if is_call and not meeting_row.duration_seconds and duration > 0:
+            # Fill in the duration from the recording if none was entered
+            # (calls can have one typed in; meetings never do).
+            if meeting_row is not None and not meeting_row.duration_seconds and duration > 0:
                 meeting_row.duration_seconds = int(duration)
             db.commit()
 
