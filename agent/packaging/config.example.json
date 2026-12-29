@@ -1,6 +1,7 @@
 {
   "url": "https://recall.example.com",
   "token": "rcl_paste_the_token_from_the_Call_setup_page",
+  "phone_address": "AA:BB:CC:DD:EE:FF",
   "acknowledge_recording_laws": false,
   "mic_target": "",
   "far_target": "",
