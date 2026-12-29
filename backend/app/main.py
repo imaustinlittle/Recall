@@ -15,7 +15,7 @@ from app.database import AsyncSessionLocal
 from app import models
 from app.limiter import limiter
 from app.routers import auth, meetings, upload, transcript, speakers, jobs
-from app.routers import admin, notes, export, search, folders, chat, voice
+from app.routers import admin, notes, export, search, folders, chat, voice, agent
 
 logging.basicConfig(
     level=settings.log_level,
@@ -119,6 +119,8 @@ app.include_router(search.router,     prefix="/api",          tags=["search"])
 app.include_router(folders.router,    prefix="/api",          tags=["folders"])
 app.include_router(chat.router,       prefix="/api",          tags=["chat"])
 app.include_router(voice.router,      prefix="/api",          tags=["voice"])
+app.include_router(agent.tokens_router, prefix="/api/agent-tokens", tags=["agent"])
+app.include_router(agent.agent_router,  prefix="/api/agent",        tags=["agent"])
 
 
 @app.get("/api/health", tags=["health"])
