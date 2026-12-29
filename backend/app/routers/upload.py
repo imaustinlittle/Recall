@@ -56,30 +56,18 @@ def _safe_filename(raw: str | None, fallback: str) -> str:
     return name[:255] if name else fallback
 
 
-@router.post("/meetings/{meeting_id}/upload", response_model=JobOut)
-async def upload_media(
-    meeting_id: uuid.UUID,
-    file: UploadFile = File(...),
-    layout: str | None = Form(None),
-    db: AsyncSession = Depends(get_async_db),
-    current_user: models.User = Depends(get_current_user),
-):
-    # "dual" = stereo call recording, me on the left channel and them on the right
-    if layout not in (None, "", "dual"):
-        raise HTTPException(status_code=422, detail="layout must be 'dual' or omitted")
-    layout = layout or None
-
-    # Verify meeting ownership
-    result = await db.execute(
-        select(models.Meeting).where(
-            models.Meeting.id == meeting_id,
-            models.Meeting.user_id == current_user.id,
-        )
-    )
-    meeting = result.scalar_one_or_none()
-    if not meeting:
-        raise HTTPException(status_code=404, detail="Meeting not found")
-
+async def ingest_media(
+    db: AsyncSession,
+    meeting: models.Meeting,
+    file: UploadFile,
+    layout: str | None,
+) -> models.Job:
+    """
+    Save an uploaded recording for `meeting`, record it, and queue transcription.
+    Shared by the browser upload route and the desktop agent route. The caller
+    has already checked that the meeting belongs to the right user.
+    """
+    meeting_id = meeting.id
     # Reject if a job is already active for this meeting
     active = await db.execute(
         select(models.Job).where(
@@ -189,6 +177,33 @@ async def upload_media(
 
     logger.info(f"Queued transcription task {task.id} for meeting {meeting_id}")
     return job
+
+
+@router.post("/meetings/{meeting_id}/upload", response_model=JobOut)
+async def upload_media(
+    meeting_id: uuid.UUID,
+    file: UploadFile = File(...),
+    layout: str | None = Form(None),
+    db: AsyncSession = Depends(get_async_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    # "dual" = stereo call recording, me on the left channel and them on the right
+    if layout not in (None, "", "dual"):
+        raise HTTPException(status_code=422, detail="layout must be 'dual' or omitted")
+    layout = layout or None
+
+    # Verify meeting ownership
+    result = await db.execute(
+        select(models.Meeting).where(
+            models.Meeting.id == meeting_id,
+            models.Meeting.user_id == current_user.id,
+        )
+    )
+    meeting = result.scalar_one_or_none()
+    if not meeting:
+        raise HTTPException(status_code=404, detail="Meeting not found")
+
+    return await ingest_media(db, meeting, file, layout)
 
 
 @router.post("/meetings/{meeting_id}/reprocess", response_model=JobOut)
