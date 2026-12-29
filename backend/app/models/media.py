@@ -22,6 +22,9 @@ class MediaFile(Base):
     file_size_bytes: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     duration_seconds: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     storage_backend: Mapped[str] = mapped_column(String(20), default="local")
+    # "dual" = stereo call recording, me on the left channel and them on the
+    # right. NULL = an ordinary recording (mono or mixed).
+    channel_layout: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
     uploaded_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
