@@ -1,0 +1,12 @@
+[Unit]
+Description=Recall call recording agent
+After=pipewire.service wireplumber.service
+Wants=wireplumber.service
+
+[Service]
+ExecStart=%h/.local/bin/recall-agent
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
