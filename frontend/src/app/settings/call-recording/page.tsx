@@ -7,6 +7,7 @@ import { AppShell } from "@/components/layout/AppShell";
 import { Spinner } from "@/components/ui/Spinner";
 import { PhoneIcon, MicIcon, CheckIcon, AlertIcon } from "@/components/ui/icons";
 import { listMicrophones, openStereoCapture } from "@/lib/stereoCapture";
+import { agentTokensApi, type AgentTokenInfo } from "@/lib/api";
 
 const TEST_SECONDS = 5;
 /** Below this peak level a side is treated as silent. */
@@ -70,6 +71,158 @@ function Verdict({ label, peak }: { label: string; peak: number }) {
       </span>
       <span className="ml-auto font-mono text-[12px] text-ink-3">{Math.round(peak * 100)}%</span>
     </div>
+  );
+}
+
+function relTime(iso: string | null): string {
+  if (!iso) return "never";
+  const mins = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins} min ago`;
+  if (mins < 60 * 24) return `${Math.round(mins / 60)} h ago`;
+  return `${Math.round(mins / 1440)} d ago`;
+}
+
+function CopyBox({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="flex items-start gap-2 rounded-[10px] border border-line bg-inset p-3">
+      <pre className="min-w-0 flex-1 overflow-x-auto whitespace-pre font-mono text-[12.5px] text-ink">{text}</pre>
+      <button
+        type="button"
+        onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(text);
+            setCopied(true);
+            setTimeout(() => setCopied(false), 1500);
+          } catch {
+            /* clipboard blocked; the text is selectable */
+          }
+        }}
+        className="shrink-0 rounded-md border border-line bg-surface px-2.5 py-1 text-[12px] font-medium text-ink-2 hover:text-ink"
+      >
+        {copied ? "Copied" : "Copy"}
+      </button>
+    </div>
+  );
+}
+
+function AgentTier() {
+  const [tokens, setTokens] = useState<AgentTokenInfo[] | null>(null);
+  const [name, setName] = useState("");
+  const [fresh, setFresh] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function load() {
+    try {
+      setTokens(await agentTokensApi.list());
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not load tokens");
+    }
+  }
+  useEffect(() => {
+    load();
+  }, []);
+
+  async function create() {
+    setBusy(true);
+    setError(null);
+    try {
+      const made = await agentTokensApi.create(name.trim() || "Desktop agent");
+      setFresh(made.token);
+      setName("");
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not create token");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function revoke(id: string) {
+    setError(null);
+    try {
+      await agentTokensApi.revoke(id);
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not revoke token");
+    }
+  }
+
+  const origin = typeof window !== "undefined" ? window.location.origin : "https://recall.example.com";
+  const config = `{
+  "url": "${origin}",
+  "token": "${fresh ?? "rcl_paste_your_token_here"}",
+  "acknowledge_recording_laws": true
+}`;
+  const active = (tokens ?? []).filter((t) => !t.revoked_at);
+
+  return (
+    <Tier
+      step={2}
+      title="Desktop agent"
+      badge={<Badge tone="ready">Linux</Badge>}
+      summary="A small background app that starts recording when your phone call connects, then files it under Calls on its own."
+    >
+      <ol className="list-decimal space-y-1 pl-5 text-[13.5px] text-ink-2">
+        <li>Pair your phone to the computer over Bluetooth and allow call audio (Hands-Free).</li>
+        <li>Create a token below and put it in the agent config.</li>
+        <li>Run <code className="font-mono text-ink">recall-agent --probe</code> during a call to check it sees the call audio.</li>
+        <li>Start it with <code className="font-mono text-ink">systemctl --user enable --now recall-agent</code>.</li>
+      </ol>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="Name, for example Albireo laptop"
+          maxLength={100}
+          className="min-w-[220px] flex-1 rounded-[10px] border border-line bg-surface px-3 py-2 text-[14px] text-ink"
+        />
+        <button
+          type="button"
+          onClick={create}
+          disabled={busy}
+          className="rounded-[10px] bg-accent px-4 py-2 text-[14px] font-semibold text-on-accent disabled:opacity-60"
+        >
+          {busy ? "Creating..." : "Create token"}
+        </button>
+      </div>
+
+      {error && <p className="text-[13px] text-status-red">{error}</p>}
+
+      {fresh && (
+        <div className="flex flex-col gap-2">
+          <p className="text-[13px] font-medium text-ink">
+            Copy this now. The token is not shown again. Save it as ~/.config/recall-agent/config.json and run chmod 600 on it.
+          </p>
+          <CopyBox text={config} />
+          <p className="text-[12.5px] text-ink-3">
+            Set acknowledge_recording_laws to true only after you have read the call recording rules where you live.
+          </p>
+        </div>
+      )}
+
+      {tokens && active.length > 0 && (
+        <ul className="divide-y divide-line rounded-[10px] border border-line">
+          {active.map((t) => (
+            <li key={t.id} className="flex items-center gap-3 px-3 py-2 text-[13.5px]">
+              <span className="min-w-0 flex-1 truncate text-ink">{t.name}</span>
+              <span className="font-mono text-[12px] text-ink-3">{t.prefix}...</span>
+              <span className="text-[12.5px] text-ink-3">used {relTime(t.last_used_at)}</span>
+              <button
+                type="button"
+                onClick={() => revoke(t.id)}
+                className="rounded-md border border-line px-2 py-1 text-[12px] text-ink-2 hover:text-status-red"
+              >
+                Revoke
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Tier>
   );
 }
 
@@ -243,18 +396,7 @@ export default function CallRecordingSetupPage() {
             </div>
           </Tier>
 
-          <Tier
-            step={2}
-            title="Desktop agent"
-            badge={<Badge tone="soon">Coming next</Badge>}
-            summary="A small background app that starts recording when your phone call connects, then files it under Calls on its own."
-          >
-            <p className="text-[13.5px] text-ink-2">
-              Linux first, by watching the Bluetooth call service in PipeWire, then Windows. It
-              works alongside any app that answers the call. Needs a Recall access token, which
-              ships with the agent.
-            </p>
-          </Tier>
+          <AgentTier />
 
           <Tier
             step={3}
