@@ -453,7 +453,7 @@ export default function MeetingPage() {
               or record it here
               <span className="h-px flex-1 bg-line" />
             </div>
-            <RecordingPanel meetingId={id} onUploaded={handleUploaded} />
+            <RecordingPanel meetingId={id} onUploaded={handleUploaded} callMode />
           </div>
         ) : (
           <div className="flex flex-col gap-4">
