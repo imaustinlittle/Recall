@@ -56,6 +56,14 @@ def _labels_in_order(segments: list[dict]) -> list[str]:
     ))
 
 
+def _dual_display_name(label: str, meeting) -> str:
+    """Speaker names for a dual-channel call: ME is "Me", THEM is the contact."""
+    if label == "ME":
+        return "Me"
+    contact = (getattr(meeting, "contact_name", None) or "").strip()
+    return contact or "Caller"
+
+
 def _clear_previous_transcript(db, meeting_uuid: uuid.UUID) -> None:
     """Remove transcript output from an earlier run of this meeting.
 
@@ -145,11 +153,28 @@ def process_meeting(self, meeting_id: str, media_file_id: str):
             _publish_job(job)
 
             from app.services.transcription import transcribe
-            raw_segments = transcribe(wav_path)
+            # Dual-channel call: me on the left, them on the right. Each side
+            # is transcribed on its own, so no diarization is needed.
+            dual = media.channel_layout == "dual"
+            side_files: list[str] = []
+            if dual:
+                from app.services import channels
+                me_wav, them_wav = channels.split_channels(input_path)
+                side_files = [me_wav, them_wav]
+                me_segs = [] if channels.is_silent(me_wav) else transcribe(me_wav)
+                _set_job(db, job, progress=0.50, message="Transcribing the other side")
+                db.commit()
+                _publish_job(job)
+                them_segs = [] if channels.is_silent(them_wav) else transcribe(them_wav)
+                raw_segments = channels.merge_channels(me_segs, them_segs)
+            else:
+                raw_segments = transcribe(wav_path)
             logger.info(f"[process_meeting] transcribed {len(raw_segments)} segments")
 
             # ── 5. Diarize ────────────────────────────────────────────────
-            if settings.use_diarization:
+            if dual:
+                pass  # segments already carry ME / THEM labels
+            elif settings.use_diarization:
                 _set_job(db, job, progress=0.65, message="Identifying speakers")
                 db.commit()
                 _publish_job(job)
@@ -173,7 +198,7 @@ def process_meeting(self, meeting_id: str, media_file_id: str):
             # voice profiles for cross-meeting matching (diarization only).
             speaker_embeddings: dict[str, list[float]] = {}
             voice_profiles: list[models.VoiceProfile] = []
-            if settings.use_diarization:
+            if settings.use_diarization and not dual:
                 try:
                     from app.services.voice import compute_speaker_embeddings
                     speaker_embeddings = compute_speaker_embeddings(wav_path, raw_segments)
@@ -200,7 +225,9 @@ def process_meeting(self, meeting_id: str, media_file_id: str):
                 speaker = models.Speaker(
                     meeting_id=uuid.UUID(meeting_id),
                     label=label,
-                    display_name=f"Speaker {i + 1}",
+                    display_name=(
+                        _dual_display_name(label, meeting_row) if dual else f"Speaker {i + 1}"
+                    ),
                     color_hex=SPEAKER_COLORS[i % len(SPEAKER_COLORS)],
                 )
                 emb = speaker_embeddings.get(label)
@@ -251,6 +278,8 @@ def process_meeting(self, meeting_id: str, media_file_id: str):
             # Clean up the intermediate WAV if it differs from the upload
             if wav_path != input_path:
                 Path(wav_path).unlink(missing_ok=True)
+            for side in side_files:
+                Path(side).unlink(missing_ok=True)
 
             logger.info(
                 f"[process_meeting] complete  meeting={meeting_id}  "
