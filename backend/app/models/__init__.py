@@ -11,8 +11,10 @@ from .app_setting import AppSetting
 from .folder import Folder
 from .chat import TranscriptChunk, ChatMessage, ChatRole, EMBED_DIM
 from .voice import VoiceProfile, VOICE_EMBED_DIM
+from .agent_token import AgentToken
 
 __all__ = [
+    "AgentToken",
     "Base",
     "User",
     "Meeting", "MeetingStatus", "MeetingKind", "CallDirection",
