@@ -5,15 +5,20 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
+
+	"github.com/imaustin/recall/agent/internal/btaddr"
 )
 
 // Node is the small part of a PipeWire node the agent cares about.
 type Node struct {
-	ID     int
-	Name   string
-	Class  string
-	Desc   string
-	IsBlue bool
+	ID    int
+	Name  string
+	Class string
+	Desc  string
+	// IsBlue is true for Bluetooth nodes. Address is the device address
+	// (AA:BB:CC:DD:EE:FF) when it can be read from the node name.
+	IsBlue  bool
+	Address string
 }
 
 type dumpEntry struct {
@@ -53,41 +58,60 @@ func ParseNodes(dump []byte) ([]Node, error) {
 			continue
 		}
 		name := str(p, "node.name")
+		addr, _ := btaddr.FromNodeName(name)
 		out = append(out, Node{
-			ID:     e.ID,
-			Name:   name,
-			Class:  class,
-			Desc:   str(p, "node.description"),
-			IsBlue: strings.HasPrefix(name, "bluez_") || str(p, "device.api") == "bluez5",
+			ID:      e.ID,
+			Name:    name,
+			Class:   class,
+			Desc:    str(p, "node.description"),
+			IsBlue:  strings.HasPrefix(name, "bluez_") || str(p, "device.api") == "bluez5",
+			Address: addr,
 		})
 	}
 	return out, nil
 }
 
-// FindFarEnd picks the node that carries the caller's voice: a Bluetooth node
-// that produces audio and is not a plain A2DP output sink. Output streams from
-// the phone are preferred over generic sources. It returns false when no
-// phone-call node exists, which is normal when no call is active.
-func FindFarEnd(nodes []Node) (Node, bool) {
-	var fallback *Node
-	for i := range nodes {
-		n := nodes[i]
-		if !n.IsBlue {
+const (
+	classFar = "Stream/Output/Audio" // the caller's voice, flowing out of the phone link
+	classMic = "Stream/Input/Audio"  // your voice, flowing into the phone link
+)
+
+// PhoneCall reports whether a phone call is flowing for the phone at addr
+// (already normalized) and returns the node that carries the caller's voice.
+//
+// A call opens a stream in both directions. Music played from the phone opens
+// only the caller-side stream, so requiring both keeps music from looking like a call.
+func PhoneCall(nodes []Node, addr string) (Node, bool) {
+	var far Node
+	var haveFar, haveMic bool
+	for _, n := range nodes {
+		if !n.IsBlue || n.Address != addr {
 			continue
 		}
 		switch n.Class {
-		case "Stream/Output/Audio":
-			return n, true
-		case "Audio/Source":
-			if fallback == nil {
-				fallback = &nodes[i]
+		case classFar:
+			far, haveFar = n, true
+		case classMic:
+			haveMic = true
+		}
+	}
+	return far, haveFar && haveMic
+}
+
+// CallAddresses lists every Bluetooth device that currently has a call-shaped
+// pair of streams. It is for the --probe command.
+func CallAddresses(nodes []Node) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, n := range nodes {
+		if n.IsBlue && n.Address != "" && !seen[n.Address] {
+			seen[n.Address] = true
+			if _, ok := PhoneCall(nodes, n.Address); ok {
+				out = append(out, n.Address)
 			}
 		}
 	}
-	if fallback != nil {
-		return *fallback, true
-	}
-	return Node{}, false
+	return out
 }
 
 // Dump runs pw-dump.
