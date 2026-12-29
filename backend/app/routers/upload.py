@@ -3,7 +3,7 @@ import logging
 from pathlib import Path
 
 import magic
-from fastapi import APIRouter, UploadFile, File, Depends, HTTPException
+from fastapi import APIRouter, UploadFile, File, Form, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
@@ -60,9 +60,15 @@ def _safe_filename(raw: str | None, fallback: str) -> str:
 async def upload_media(
     meeting_id: uuid.UUID,
     file: UploadFile = File(...),
+    layout: str | None = Form(None),
     db: AsyncSession = Depends(get_async_db),
     current_user: models.User = Depends(get_current_user),
 ):
+    # "dual" = stereo call recording, me on the left channel and them on the right
+    if layout not in (None, "", "dual"):
+        raise HTTPException(status_code=422, detail="layout must be 'dual' or omitted")
+    layout = layout or None
+
     # Verify meeting ownership
     result = await db.execute(
         select(models.Meeting).where(
@@ -130,8 +136,21 @@ async def upload_media(
             detail=f"File content type '{detected_mime}' is not an accepted audio/video format",
         )
 
+    # A dual-channel recording must really have two channels, otherwise the
+    # worker would transcribe one side and call the other side empty.
+    if layout == "dual":
+        from app.services.channels import channel_count
+        if channel_count(str(dest_path)) < 2:
+            dest_path.unlink(missing_ok=True)
+            raise HTTPException(
+                status_code=422,
+                detail="Dual-channel layout needs a stereo recording (me on the left, them on the right)",
+            )
+
     file_size = dest_path.stat().st_size
-    logger.info(f"Saved upload: {dest_path} ({file_size:,} bytes, mime={detected_mime})")
+    logger.info(
+        f"Saved upload: {dest_path} ({file_size:,} bytes, mime={detected_mime}, layout={layout})"
+    )
 
     # Persist MediaFile record
     media = models.MediaFile(
@@ -142,6 +161,7 @@ async def upload_media(
         mime_type=detected_mime,
         file_size_bytes=file_size,
         storage_backend=settings.storage_backend,
+        channel_layout=layout,
     )
     db.add(media)
 
