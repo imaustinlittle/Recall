@@ -143,11 +143,14 @@ export const media = {
 export function uploadMedia(
   meetingId: string,
   file: File,
-  onProgress?: (pct: number) => void
+  onProgress?: (pct: number) => void,
+  layout?: "dual"
 ): Promise<{ id: string; status: string; meeting_id: string }> {
   return new Promise((resolve, reject) => {
     const form = new FormData();
     form.append("file", file);
+    // "dual" = stereo call recording: me on the left, them on the right
+    if (layout) form.append("layout", layout);
 
     const xhr = new XMLHttpRequest();
     xhr.withCredentials = true;  // send auth cookie
