@@ -12,9 +12,9 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/imaustin/recall/agent/internal/callwatch"
 	"github.com/imaustin/recall/agent/internal/config"
 	"github.com/imaustin/recall/agent/internal/recorder"
-	"github.com/imaustin/recall/agent/internal/telephony"
 	"github.com/imaustin/recall/agent/internal/tracker"
 	"github.com/imaustin/recall/agent/internal/uploader"
 )
@@ -23,7 +23,7 @@ var version = "dev"
 
 func main() {
 	cfgPath := flag.String("config", config.DefaultPath(), "path to config.json")
-	probe := flag.Bool("probe", false, "print the phone-call audio nodes and call state, then exit")
+	probe := flag.Bool("probe", false, "print the Bluetooth audio nodes and whether a call is flowing, then exit")
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Parse()
 
@@ -66,11 +66,13 @@ func runProbe() {
 		}
 		fmt.Printf(" %s %-45s %-22s %s\n", mark, n.Name, n.Class, n.Desc)
 	}
-	if n, ok := recorder.FindFarEnd(nodes); ok {
-		fmt.Printf("\nCaller audio would be taken from: %s\n", n.Name)
+	if addrs := recorder.CallAddresses(nodes); len(addrs) > 0 {
+		for _, a := range addrs {
+			fmt.Printf("\nA call is flowing for %s. Put this address in phone_address.\n", a)
+		}
 	} else {
-		fmt.Println("\nNo phone-call audio node right now. This is normal when no call is active.")
-		fmt.Println("Start a call on the paired phone and run --probe again.")
+		fmt.Println("\nNo call-shaped audio right now. This is normal when no call is active.")
+		fmt.Println("Answer a call on the paired phone with the audio routed to this computer, then run --probe again.")
 	}
 }
 
@@ -95,26 +97,20 @@ func run(ctx context.Context, cfg *config.Config) error {
 	}()
 
 	events := make(chan tracker.Event, 64)
-	watchErr := make(chan error, 1)
-	go func() { watchErr <- telephony.Watch(ctx, events) }()
+	go watchCalls(ctx, cfg.PhoneAddress, events)
 
 	tr := tracker.New()
 	var rec *recorder.Recording
 	var sessionID string
 
-	notify(cfg, "Recall agent", "Watching for phone calls")
-	log.Printf("recall-agent %s watching for calls", version)
+	notify(cfg, "Recall agent", "Watching for calls on "+cfg.PhoneAddress)
+	log.Printf("recall-agent %s watching for calls on %s", version, cfg.PhoneAddress)
 
 	for {
 		select {
 		case <-ctx.Done():
 			if rec != nil {
 				finish(cfg, up, rec, sessionID, tracker.Session{}, time.Now())
-			}
-			return nil
-		case err := <-watchErr:
-			if err != nil {
-				return err
 			}
 			return nil
 		case ev := <-events:
@@ -157,7 +153,7 @@ func begin(cfg *config.Config, id string) (*recorder.Recording, error) {
 		if err == nil {
 			nodes, perr := recorder.ParseNodes(dump)
 			if perr == nil {
-				if n, ok := recorder.FindFarEnd(nodes); ok {
+				if n, ok := recorder.PhoneCall(nodes, cfg.PhoneAddress); ok {
 					far = n.Name
 					break
 				}
@@ -206,5 +202,35 @@ func notify(cfg *config.Config, title, body string) {
 	}
 	if p, err := exec.LookPath("notify-send"); err == nil {
 		_ = exec.Command(p, "--app-name=Recall", title, body).Run()
+	}
+}
+
+// watchCalls polls the PipeWire graph and turns call-shaped stream pairs for the
+// configured phone into tracker events.
+func watchCalls(ctx context.Context, addr string, out chan<- tracker.Event) {
+	d := callwatch.New(addr)
+	t := time.NewTicker(time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case now := <-t.C:
+			dump, err := recorder.Dump()
+			if err != nil {
+				continue
+			}
+			nodes, err := recorder.ParseNodes(dump)
+			if err != nil {
+				continue
+			}
+			for _, ev := range d.Observe(now, nodes) {
+				select {
+				case out <- ev:
+				case <-ctx.Done():
+					return
+				}
+			}
+		}
 	}
 }
