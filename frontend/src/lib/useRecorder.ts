@@ -2,6 +2,7 @@
 
 import { useState, useRef, useCallback, useEffect } from "react";
 import { uploadMedia } from "./api";
+import { openStereoCapture, StereoCapture } from "./stereoCapture";
 import { Job } from "./types";
 
 export type RecorderState = "idle" | "requesting" | "recording" | "processing";
@@ -9,12 +10,21 @@ export type RecorderState = "idle" | "requesting" | "recording" | "processing";
 interface UseRecorderOptions {
   meetingId: string;
   onUploaded: (job: Job) => void;
+  /**
+   * Call mode: record the microphone on the left channel and the far end on
+   * the right, and tell the server the file is a dual-channel call. Needs both
+   * sources, so the source toggles are ignored.
+   */
+  stereo?: boolean;
+  /** Microphone to use in stereo mode (default device when omitted). */
+  micDeviceId?: string;
 }
 
 export interface UseRecorderReturn {
   state: RecorderState;
   duration: number;       // elapsed seconds
   audioLevel: number;     // 0–1, for level meter display
+  levels: { me: number; them: number }; // stereo mode only, 0–1 each
   useMic: boolean;
   useSystemAudio: boolean;
   setUseMic: (v: boolean) => void;
@@ -38,10 +48,13 @@ function pickMimeType(): string {
 export function useRecorder({
   meetingId,
   onUploaded,
+  stereo = false,
+  micDeviceId,
 }: UseRecorderOptions): UseRecorderReturn {
   const [state, setState] = useState<RecorderState>("idle");
   const [duration, setDuration] = useState(0);
   const [audioLevel, setAudioLevel] = useState(0);
+  const [levels, setLevels] = useState({ me: 0, them: 0 });
   const [error, setError] = useState<string | null>(null);
   const [useMic, setUseMic] = useState(true);
   const [useSystemAudio, setUseSystemAudio] = useState(true);
@@ -50,6 +63,7 @@ export function useRecorder({
   const chunksRef = useRef<Blob[]>([]);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const streamsRef = useRef<MediaStream[]>([]);
+  const captureRef = useRef<StereoCapture | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const rafRef = useRef<number | null>(null);
@@ -64,6 +78,8 @@ export function useRecorder({
     if (audioCtxRef.current && audioCtxRef.current.state !== "closed") {
       audioCtxRef.current.close();
     }
+    captureRef.current?.close();
+    captureRef.current = null;
     audioCtxRef.current = null;
     analyserRef.current = null;
     timerRef.current = null;
@@ -71,10 +87,95 @@ export function useRecorder({
     durationRef.current = 0;
     setDuration(0);
     setAudioLevel(0);
+    setLevels({ me: 0, them: 0 });
   }, []);
+
+  /** Start a MediaRecorder on `stream`, upload on stop, and drive the timer and meter. */
+  const beginRecording = useCallback(
+    (
+      stream: MediaStream,
+      layout: "dual" | undefined,
+      readLevels: () => { me: number; them: number; all: number }
+    ) => {
+      const mimeType = pickMimeType();
+      const recorder = new MediaRecorder(stream, {
+        mimeType,
+        // Two-channel opus needs enough bitrate to keep both sides clean.
+        audioBitsPerSecond: layout === "dual" ? 128000 : undefined,
+      });
+      recorderRef.current = recorder;
+      chunksRef.current = [];
+
+      recorder.ondataavailable = (e) => {
+        if (e.data.size > 0) chunksRef.current.push(e.data);
+      };
+
+      recorder.onstop = async () => {
+        cleanup();
+        setState("processing");
+        const blob = new Blob(chunksRef.current, { type: mimeType });
+        const ext = mimeType.startsWith("audio/ogg") ? "ogg" : "webm";
+        const file = new File([blob], `recording-${Date.now()}.${ext}`, {
+          type: mimeType,
+        });
+        try {
+          const job = (await uploadMedia(meetingId, file, undefined, layout)) as unknown as Job;
+          onUploaded(job);
+        } catch (uploadErr: unknown) {
+          const e = uploadErr as Error;
+          setError(e.message ?? "Upload failed");
+        } finally {
+          setState("idle");
+        }
+      };
+
+      recorder.start(1000); // emit a chunk every second
+      setState("recording");
+
+      timerRef.current = setInterval(() => {
+        durationRef.current += 1;
+        setDuration(durationRef.current);
+      }, 1000);
+
+      const tick = () => {
+        const l = readLevels();
+        setAudioLevel(l.all);
+        setLevels({ me: l.me, them: l.them });
+        rafRef.current = requestAnimationFrame(tick);
+      };
+      rafRef.current = requestAnimationFrame(tick);
+    },
+    [meetingId, onUploaded, cleanup]
+  );
 
   const start = useCallback(async () => {
     setError(null);
+
+    // ── Call mode: stereo, me on the left and them on the right ─────────────
+    if (stereo) {
+      setState("requesting");
+      try {
+        const capture = await openStereoCapture({ micDeviceId });
+        captureRef.current = capture;
+        beginRecording(capture.stream, "dual", () => {
+          const l = capture.levels();
+          return { ...l, all: Math.max(l.me, l.them) };
+        });
+      } catch (err: unknown) {
+        cleanup();
+        setState("idle");
+        const e = err as DOMException & { message?: string };
+        if (e.name === "NotAllowedError" || e.name === "AbortError") {
+          setError(
+            "Call recording needs both the microphone and shared system audio. " +
+              "Allow the microphone, then choose a tab or screen and check “Share system audio”."
+          );
+        } else {
+          setError(e.message ?? "Could not start recording.");
+        }
+      }
+      return;
+    }
 
     if (!useMic && !useSystemAudio) {
       setError("Enable at least one audio source before recording.");
@@ -148,55 +249,13 @@ export function useRecorder({
       }
 
       // ── 3. Start MediaRecorder on the mixed stream ────────────────────────
-      const mimeType = pickMimeType();
-      const recorder = new MediaRecorder(destination.stream, { mimeType });
-      recorderRef.current = recorder;
-      chunksRef.current = [];
-
-      recorder.ondataavailable = (e) => {
-        if (e.data.size > 0) chunksRef.current.push(e.data);
-      };
-
-      recorder.onstop = async () => {
-        cleanup();
-        setState("processing");
-        const blob = new Blob(chunksRef.current, { type: mimeType });
-        const ext = mimeType.startsWith("audio/ogg") ? "ogg" : "webm";
-        const file = new File([blob], `recording-${Date.now()}.${ext}`, {
-          type: mimeType,
-        });
-        try {
-          const job = (await uploadMedia(meetingId, file)) as unknown as Job;
-          onUploaded(job);
-        } catch (uploadErr: unknown) {
-          const e = uploadErr as Error;
-          setError(e.message ?? "Upload failed");
-        } finally {
-          setState("idle");
-        }
-      };
-
-      recorder.start(1000); // emit a chunk every second
-      setState("recording");
-
-      // ── Duration counter ─────────────────────────────────────────────────
-      timerRef.current = setInterval(() => {
-        durationRef.current += 1;
-        setDuration(durationRef.current);
-      }, 1000);
-
-      // ── Level meter (via analyser) ───────────────────────────────────────
       const data = new Uint8Array(analyser.frequencyBinCount);
-      const tick = () => {
-        if (!analyserRef.current) return;
-        analyserRef.current.getByteFrequencyData(data);
-        const rms = Math.sqrt(
-          data.reduce((sum, v) => sum + v * v, 0) / data.length
-        );
-        setAudioLevel(Math.min(rms / 128, 1)); // normalise to 0–1
-        rafRef.current = requestAnimationFrame(tick);
-      };
-      rafRef.current = requestAnimationFrame(tick);
+      beginRecording(destination.stream, undefined, () => {
+        analyser.getByteFrequencyData(data);
+        const rms = Math.sqrt(data.reduce((sum, v) => sum + v * v, 0) / data.length);
+        const all = Math.min(rms / 128, 1); // normalise to 0–1
+        return { me: all, them: all, all };
+      });
     } catch (err: unknown) {
       cleanup();
       setState("idle");
@@ -210,7 +269,7 @@ export function useRecorder({
         setError((e as Error).message ?? "Could not start recording.");
       }
     }
-  }, [useMic, useSystemAudio, meetingId, onUploaded, cleanup]);
+  }, [stereo, micDeviceId, useMic, useSystemAudio, beginRecording, cleanup]);
 
   const stop = useCallback(() => {
     if (recorderRef.current?.state === "recording") {
@@ -225,6 +284,7 @@ export function useRecorder({
     state,
     duration,
     audioLevel,
+    levels,
     useMic,
     useSystemAudio,
     setUseMic,
