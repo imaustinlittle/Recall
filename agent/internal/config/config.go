@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/imaustin/recall/agent/internal/btaddr"
 )
 
 type Config struct {
@@ -18,6 +20,10 @@ type Config struct {
 	// AcknowledgeRecordingLaws must be true. It records that you know that
 	// recording calls may need the consent of everyone on the line.
 	AcknowledgeRecordingLaws bool `json:"acknowledge_recording_laws"`
+	// PhoneAddress is the Bluetooth address of the phone whose calls get recorded,
+	// for example B0:D5:FB:BC:32:AA. Required, so calls on other Bluetooth
+	// devices (a headset in a video meeting, say) are never recorded.
+	PhoneAddress string `json:"phone_address"`
 	// MicTarget is the PipeWire node name of your microphone. Empty means the default.
 	MicTarget string `json:"mic_target"`
 	// FarTarget forces the PipeWire node that carries the caller. Empty means auto-detect.
@@ -71,6 +77,9 @@ func Parse(raw []byte) (*Config, error) {
 	}
 	c.URL = strings.TrimRight(strings.TrimSpace(c.URL), "/")
 	c.Token = strings.TrimSpace(c.Token)
+	if a, ok := btaddr.Normalize(c.PhoneAddress); ok {
+		c.PhoneAddress = a
+	}
 	if c.MinSeconds <= 0 {
 		c.MinSeconds = 10
 	}
@@ -86,6 +95,10 @@ func (c *Config) Validate() error {
 		return errors.New("url must start with https:// (or http:// for a local test)")
 	case !strings.HasPrefix(c.Token, "rcl_"):
 		return errors.New("token must be an agent token that starts with rcl_")
+	case c.PhoneAddress == "":
+		return errors.New("set phone_address to your phone's Bluetooth address (find it with: bluetoothctl devices)")
+	case !validAddr(c.PhoneAddress):
+		return fmt.Errorf("phone_address %q is not a Bluetooth address like B0:D5:FB:BC:32:AA", c.PhoneAddress)
 	case !c.AcknowledgeRecordingLaws:
 		return errors.New("set acknowledge_recording_laws to true after you have read your local call recording rules")
 	}
@@ -93,3 +106,8 @@ func (c *Config) Validate() error {
 }
 
 func (c *Config) NotifyEnabled() bool { return c.Notify == nil || *c.Notify }
+
+func validAddr(s string) bool {
+	a, ok := btaddr.Normalize(s)
+	return ok && a == s
+}
