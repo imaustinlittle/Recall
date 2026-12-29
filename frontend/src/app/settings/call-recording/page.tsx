@@ -7,7 +7,7 @@ import { AppShell } from "@/components/layout/AppShell";
 import { Spinner } from "@/components/ui/Spinner";
 import { PhoneIcon, MicIcon, CheckIcon, AlertIcon } from "@/components/ui/icons";
 import { listMicrophones, openStereoCapture } from "@/lib/stereoCapture";
-import { agentTokensApi, type AgentTokenInfo } from "@/lib/api";
+import { agentTokensApi, type AgentTokenInfo } from "@/lib/agentTokens";
 
 const TEST_SECONDS = 5;
 /** Below this peak level a side is treated as silent. */
