@@ -15,6 +15,7 @@ import {
   SearchIcon,
   UsersIcon,
   SettingsIcon,
+  PhoneIcon,
   MoonIcon,
   SunIcon,
 } from "@/components/ui/icons";
@@ -23,6 +24,7 @@ const NAV = [
   { href: "/", label: "Meetings", Icon: WaveIcon, match: (p: string) => p === "/" || p.startsWith("/meetings") },
   { href: "/search", label: "Search", Icon: SearchIcon, match: (p: string) => p.startsWith("/search") },
   { href: "/speakers", label: "Speakers", Icon: UsersIcon, match: (p: string) => p.startsWith("/speakers") },
+  { href: "/settings/call-recording", label: "Call setup", Icon: PhoneIcon, match: (p: string) => p.startsWith("/settings/call-recording") },
   { href: "/admin", label: "Settings", Icon: SettingsIcon, match: (p: string) => p.startsWith("/admin") },
 ];
 
