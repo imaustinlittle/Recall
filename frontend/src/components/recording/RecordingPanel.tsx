@@ -1,5 +1,7 @@
 "use client";
 
+import { useState } from "react";
+import Link from "next/link";
 import { useRecorder } from "@/lib/useRecorder";
 import { Spinner } from "@/components/ui/Spinner";
 import { MicIcon, StopIcon, CheckIcon } from "@/components/ui/icons";
@@ -8,6 +10,24 @@ import { Job } from "@/lib/types";
 interface RecordingPanelProps {
   meetingId: string;
   onUploaded: (job: Job) => void;
+  /** Record a phone call: me on the left channel, them on the right, labelled Me / Them. */
+  callMode?: boolean;
+}
+
+function SideMeter({ label, level }: { label: string; level: number }) {
+  return (
+    <div className="flex items-center gap-3">
+      <span className="w-12 font-mono text-[11px] font-semibold uppercase tracking-[.06em] text-ink-3">
+        {label}
+      </span>
+      <div className="h-2 flex-1 overflow-hidden rounded-full bg-inset">
+        <div
+          className="h-full rounded-full bg-accent transition-[width] duration-75"
+          style={{ width: `${Math.round(level * 100)}%` }}
+        />
+      </div>
+    </div>
+  );
 }
 
 function formatDuration(seconds: number): string {
@@ -59,10 +79,11 @@ function SourceRow({
   );
 }
 
-export function RecordingPanel({ meetingId, onUploaded }: RecordingPanelProps) {
+export function RecordingPanel({ meetingId, onUploaded, callMode = false }: RecordingPanelProps) {
   const {
     state,
     duration,
+    levels,
     useMic,
     useSystemAudio,
     setUseMic,
@@ -70,7 +91,10 @@ export function RecordingPanel({ meetingId, onUploaded }: RecordingPanelProps) {
     start,
     stop,
     error,
-  } = useRecorder({ meetingId, onUploaded });
+  } = useRecorder({ meetingId, onUploaded, stereo: callMode });
+  // Many places require every party's consent to record a call, so make the
+  // person confirm it each time rather than assume it.
+  const [consent, setConsent] = useState(false);
 
   const isIdle = state === "idle";
   const isRequesting = state === "requesting";
@@ -89,7 +113,7 @@ export function RecordingPanel({ meetingId, onUploaded }: RecordingPanelProps) {
           </span>
         )}
         <h3 className="whitespace-nowrap text-[14.5px] font-semibold text-ink">
-          {isIdle && "Record this meeting"}
+          {isIdle && (callMode ? "Record this call" : "Record this meeting")}
           {isRequesting && "Waiting for permission…"}
           {isRecording && "Recording in progress"}
           {isProcessing && "Uploading recording…"}
@@ -102,7 +126,55 @@ export function RecordingPanel({ meetingId, onUploaded }: RecordingPanelProps) {
       </div>
 
       <div className="p-[22px]">
-        {isIdle && (
+        {isIdle && callMode && (
+          <div className="flex flex-col gap-4">
+            <p className="text-[13.5px] text-ink-2">
+              Records your microphone and the call audio on separate channels, so the
+              transcript labels you and the caller without guessing from voices. When the
+              browser asks, pick the tab or screen playing the call and check
+              “Share system audio”.
+            </p>
+            <p className="text-[13px] text-ink-3">
+              Use a headset if you can. On speakerphone the caller leaks into your
+              microphone and can show up twice.{" "}
+              <Link href="/settings/call-recording" className="text-accent underline">
+                Call recording setup
+              </Link>
+            </p>
+            <label className="flex cursor-pointer items-start gap-3 text-[13.5px] text-ink">
+              <input
+                type="checkbox"
+                className="mt-1"
+                checked={consent}
+                onChange={(e) => setConsent(e.target.checked)}
+              />
+              <span>
+                Everyone on this call knows it is being recorded, or I am allowed to record
+                it where we are.
+              </span>
+            </label>
+
+            {error && (
+              <div
+                className="rounded-[10px] px-4 py-3 text-sm"
+                style={{ background: "color-mix(in srgb, #E0533A 10%, transparent)", color: "#E0533A" }}
+              >
+                {error}
+              </div>
+            )}
+
+            <button
+              onClick={start}
+              disabled={!consent}
+              className="mt-1 flex w-full items-center justify-center gap-[9px] rounded-[12px] bg-record p-[14px] text-[14.5px] font-bold text-white disabled:opacity-50"
+            >
+              <MicIcon />
+              Start recording call
+            </button>
+          </div>
+        )}
+
+        {isIdle && !callMode && (
           <div className="flex flex-col gap-4">
             <p className="font-mono text-[11px] font-semibold uppercase tracking-[.08em] text-ink-3">
               Audio sources
@@ -150,15 +222,22 @@ export function RecordingPanel({ meetingId, onUploaded }: RecordingPanelProps) {
 
         {isRecording && (
           <div className="flex flex-col gap-5">
-            <div className="flex h-[70px] items-center justify-center gap-[3px] rounded-[12px] bg-inset px-[18px]">
-              {METER_BARS.map((delay, i) => (
-                <div
-                  key={i}
-                  className="w-1 origin-center rounded-[2px] bg-accent"
-                  style={{ height: 46, animation: "meter .9s ease-in-out infinite", animationDelay: `${delay}s` }}
-                />
-              ))}
-            </div>
+            {callMode ? (
+              <div className="flex flex-col gap-3 rounded-[12px] bg-inset px-[18px] py-[18px]">
+                <SideMeter label="Me" level={levels.me} />
+                <SideMeter label="Them" level={levels.them} />
+              </div>
+            ) : (
+              <div className="flex h-[70px] items-center justify-center gap-[3px] rounded-[12px] bg-inset px-[18px]">
+                {METER_BARS.map((delay, i) => (
+                  <div
+                    key={i}
+                    className="w-1 origin-center rounded-[2px] bg-accent"
+                    style={{ height: 46, animation: "meter .9s ease-in-out infinite", animationDelay: `${delay}s` }}
+                  />
+                ))}
+              </div>
+            )}
             <button
               onClick={stop}
               className="flex w-full items-center justify-center gap-[9px] rounded-[12px] bg-accent-weak p-[14px] text-[14.5px] font-bold text-record"
