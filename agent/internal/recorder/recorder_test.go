@@ -32,41 +32,37 @@ func TestMergeArgsPutsMeLeftAndThemRight(t *testing.T) {
 	}
 }
 
-const dump = `[
- {"id":40,"type":"PipeWire:Interface:Node","info":{"props":{"node.name":"alsa_output.pci-0000.speaker","media.class":"Audio/Sink"}}},
- {"id":77,"type":"PipeWire:Interface:Node","info":{"props":{"node.name":"bluez_input.AA_BB.0","media.class":"Audio/Source","device.api":"bluez5"}}},
- {"id":78,"type":"PipeWire:Interface:Node","info":{"props":{"node.name":"bluez_output.AA_BB.1","media.class":"Stream/Output/Audio","device.api":"bluez5"}}},
- {"id":79,"type":"PipeWire:Interface:Node","info":{"props":{"node.name":"bluez_output.AA_BB.2","media.class":"Audio/Sink","device.api":"bluez5"}}},
+// Shaped like a real capture taken during a call on the target phone.
+const callDump = `[
+ {"id":72,"type":"PipeWire:Interface:Node","info":{"props":{"node.name":"alsa_output.pci-0000.speaker","media.class":"Audio/Sink"}}},
+ {"id":114,"type":"PipeWire:Interface:Node","info":{"props":{"node.name":"bluez_input.B0_D5_FB_BC_32_AA.0","media.class":"Stream/Output/Audio"}}},
+ {"id":107,"type":"PipeWire:Interface:Node","info":{"props":{"node.name":"bluez_output.B0_D5_FB_BC_32_AA.1","media.class":"Stream/Input/Audio"}}},
+ {"id":120,"type":"PipeWire:Interface:Node","info":{"props":{"node.name":"bluez_input.C0_86_B3_63_C2_EA.0","media.class":"Stream/Output/Audio"}}},
  {"id":5,"type":"PipeWire:Interface:Device","info":{"props":{"device.name":"x"}}}
 ]`
 
-func TestFindFarEndPrefersOutputStream(t *testing.T) {
-	nodes, err := ParseNodes([]byte(dump))
+func TestPhoneCallNeedsBothDirectionsForThatPhone(t *testing.T) {
+	nodes, err := ParseNodes([]byte(callDump))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(nodes) != 4 {
-		t.Fatalf("nodes = %d", len(nodes))
+	far, ok := PhoneCall(nodes, "B0:D5:FB:BC:32:AA")
+	if !ok || far.Name != "bluez_input.B0_D5_FB_BC_32_AA.0" {
+		t.Fatalf("got %+v ok=%v", far, ok)
 	}
-	n, ok := FindFarEnd(nodes)
-	if !ok || n.Name != "bluez_output.AA_BB.1" {
-		t.Fatalf("got %+v ok=%v", n, ok)
+	// The other Bluetooth device only has the one-way (music-shaped) stream.
+	if _, ok := PhoneCall(nodes, "C0:86:B3:63:C2:EA"); ok {
+		t.Fatal("a one-way stream must not count as a call")
 	}
-}
-
-func TestFindFarEndSkipsA2DPSinkAndNonBluetooth(t *testing.T) {
-	nodes := []Node{
-		{Name: "alsa_input.mic", Class: "Audio/Source"},
-		{Name: "bluez_output.AA.2", Class: "Audio/Sink", IsBlue: true},
-	}
-	if _, ok := FindFarEnd(nodes); ok {
-		t.Fatal("should find nothing")
+	if _, ok := PhoneCall(nodes, "00:11:22:33:44:55"); ok {
+		t.Fatal("unknown phone must not match")
 	}
 }
 
-func TestFindFarEndFallsBackToSource(t *testing.T) {
-	n, ok := FindFarEnd([]Node{{Name: "bluez_input.AA.0", Class: "Audio/Source", IsBlue: true}})
-	if !ok || n.Name != "bluez_input.AA.0" {
-		t.Fatalf("got %+v ok=%v", n, ok)
+func TestCallAddresses(t *testing.T) {
+	nodes, _ := ParseNodes([]byte(callDump))
+	got := CallAddresses(nodes)
+	if len(got) != 1 || got[0] != "B0:D5:FB:BC:32:AA" {
+		t.Fatalf("got %v", got)
 	}
 }
