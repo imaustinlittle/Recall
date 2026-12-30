@@ -154,7 +154,8 @@ function AgentTier() {
   const config = `{
   "url": "${origin}",
   "token": "${fresh ?? "rcl_paste_your_token_here"}",
-  "acknowledge_recording_laws": true
+  "phone_address": "AA:BB:CC:DD:EE:FF",
+  "acknowledge_recording_laws": false
 }`;
   const active = (tokens ?? []).filter((t) => !t.revoked_at);
 
@@ -199,7 +200,7 @@ function AgentTier() {
           </p>
           <CopyBox text={config} />
           <p className="text-[12.5px] text-ink-3">
-            Set acknowledge_recording_laws to true only after you have read the call recording rules where you live.
+            Replace phone_address with your phone's Bluetooth address (run bluetoothctl devices). Set acknowledge_recording_laws to true only after you have read the call recording rules where you live.
           </p>
         </div>
       )}
